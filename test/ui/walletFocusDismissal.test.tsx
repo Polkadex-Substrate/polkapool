@@ -7,7 +7,7 @@ import { WalletController } from '../../src/wallets/walletController.ts';
 import { hash } from '../helpers/moveSetup.ts';
 import { memoryStorage } from '../helpers/fakeSession.ts';
 
-const menu = () => screen.queryByRole('group', { name: 'Choose a wallet' });
+const menu = () => screen.queryByRole('group', { name: 'No Polkadex wallet detected' });
 const trigger = () => screen.getByRole('button', { name: 'Connect wallet' });
 function setup() {
   const win = { injectedWeb3: {}, navigator: { userAgent: 'iPhone Mobile' } };
@@ -19,6 +19,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 test('Tab beyond the wallet panel dismisses it and keeps focus on the next action', async () => {
   const user = userEvent.setup(); setup(); await user.click(trigger());
   await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy page link' }));
+  await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh page' }));
   expect(menu()).not.toBeNull(); await user.tab();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After wallet' }));
   expect(menu()).toBeNull(); expect(trigger().getAttribute('aria-expanded')).toBe('false');
@@ -37,6 +38,7 @@ test.each(['resolve', 'reject'] as const)('a late clipboard %s after keyboard di
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   await user.click(trigger()); await user.tab(); await user.keyboard('{Enter}');
   expect(screen.getByRole('status', { name: 'Page link copy status' }).textContent).toBe('Copying page link...');
+  await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh page' }));
   await user.tab(); expect(menu()).toBeNull();
   await user.click(trigger()); const close = screen.getByRole('button', { name: 'Close' });
   await act(async () => { finish(); });
@@ -61,6 +63,7 @@ test('automatic selection of a manual copy field stays inside the open panel', a
   const field = screen.getByRole('textbox', { name: 'Page link' }) as HTMLTextAreaElement;
   expect(menu()).not.toBeNull(); expect(document.activeElement).toBe(field);
   expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(window.location.href);
+  await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh page' }));
   await user.tab(); expect(menu()).toBeNull(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After wallet' }));
 });
 

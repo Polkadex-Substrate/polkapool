@@ -264,7 +264,7 @@ disconnected('25 swap: no wallet found', async ({ page }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page);
   await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
   await expect(page.locator('.swap-form .btn-cta')).toBeDisabled();
-  const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+  const menu = page.getByRole('group', { name: COPY['wallet.none'] });
   await expect(menu.getByText(COPY['wallet.none'], { exact: true })).toBeVisible();
   await expect(menu.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
   await shoot(page, 25, 'swap', 'no-wallet');

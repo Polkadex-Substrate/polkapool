@@ -3,6 +3,7 @@
 // and a fake polkadot.js extension: connect, type, review (decoded call),
 // approve, the live tracker, the result from the event, and Activity.
 
+import { pageReload } from '../../src/ui/reload.tsx';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -189,8 +190,13 @@ describe('Swap screen', () => {
     expect(screen.queryByText(COPY['wallet.get'])).toBeNull();
     expect(screen.queryAllByRole('button', { name: COPY['wallet.connectWallet'] })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: COPY['wallet.connectWallet'] }));
-    const menu = screen.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+    const menu = screen.getByRole('group', { name: 'No Polkadex wallet detected' });
     expect(within(menu).getByText(COPY['wallet.get'])).toBeTruthy();
+    const reload = vi.spyOn(pageReload, 'run').mockImplementation(() => {});
+    try {
+      await user.click(within(menu).getByRole('button', { name: 'Refresh page' }));
+      expect(reload).toHaveBeenCalledOnce();
+    } finally { reload.mockRestore(); }
   });
 
   test('Escape closes the review; a binding constraint is named with the number that works', async () => {
@@ -330,6 +336,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await settle(m.timers);
     await user.click(cta(COPY['swap.cta.connect']));
     const menu = screen.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+    expect(within(menu).queryByRole('button', { name: 'Refresh page' })).toBeNull();
     await user.click(within(menu).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
     await settle();
     expect(screen.queryByRole('group', { name: COPY['wallet.chooseWallet'] })).toBeNull(); // closes once connected

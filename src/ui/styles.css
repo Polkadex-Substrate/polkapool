@@ -313,6 +313,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
      each for header padding, the popover gap and bottom clearance. */
   .topbar-end { position: relative; }
   .topbar-end .wallet-menu { position: static; }
+  .wallet-panel .popover-title { font-size: 14px; }
   .topbar-end .wallet-panel {
     width: calc(100vw - 32px);
     max-height: calc(100vh - 100% - 24px);
@@ -349,6 +350,10 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .wallet-balances .kv dd { margin-left: auto; }
 .wallet-balances .kv a { text-decoration: underline; }
 .wallet-now { overflow-wrap: anywhere; }
+/* While Refresh page is primary, keep the underlying form usable but secondary. */
+body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .btn-accent:not(:disabled):not([aria-disabled="true"])) {
+  background: var(--surface-2); color: var(--text); border-color: var(--violet-border);
+}
 .wallet-panel { max-height: calc(100vh - 80px); overflow-y: auto; overflow-x: hidden; }
 .wallet-group { margin: 10px 0 4px; min-width: 0; }
 .wallet-group-title { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; overflow-wrap: anywhere; }
