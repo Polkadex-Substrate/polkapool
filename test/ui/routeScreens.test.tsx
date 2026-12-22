@@ -272,7 +272,7 @@ test('a journey held after render keeps the current local form on activation', a
 
 test('either balance selects both ends and reversing clears the previous amount without sending', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
-  const hint = screen.getByText('Pick a token and network under From or To. The app sets the other side for you. If you switch direction, the app clears the amount.');
+  const hint = screen.getByText('Pick either side. The other updates automatically. Switching direction clears the amount.');
   expect(hint.id).toBeTruthy();
   for (const name of ['From', 'To']) expect(screen.getByRole('group', { name }).getAttribute('aria-describedby')).toBe(hint.id);
   expect(screen.queryByRole('button', { name: /^Buy PDEX/ })).toBeNull();

@@ -37,7 +37,7 @@ test('an account with only a bridge transfer is not told it has no activity', as
   expect(within(history).getByRole('list', { name: title })).toBeTruthy();
   expect(within(history).getByText(savedMove().hash!)).toBeTruthy();
   expect(empty()).toBeNull(); expect(screen.queryByText(t('activity.empty'))).toBeNull();
-  expect(screen.getByText('Showing swaps, pool changes and moves saved in this browser.')).toBeTruthy();
+  expect(screen.getByText('Swaps, pool changes and moves saved in this browser.')).toBeTruthy();
   const account = screen.getByText(t('activity.forAccount', { address: shortAddress(ALICE) }));
   expect(account.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
