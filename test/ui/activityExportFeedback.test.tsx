@@ -20,7 +20,7 @@ const actors: ReturnType<typeof moveSetup>[] = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
 afterEach(() => { cleanup(); actors.splice(0).forEach((f) => f.c.stop()); vi.runOnlyPendingTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
 const requested = "Backup download requested. Check your browser's downloads before leaving.";
-const scope = 'All accounts on this network, even hidden entries.';
+const scope = 'Export includes all accounts on this network, even entries hidden by filters.';
 const recovery = 'Excludes details needed to resume a cross-network swap.';
 const button = () => screen.getByRole('button', { name: t('activity.export') });
 const status = () => screen.getByRole('status', { name: 'Activity export status' });
