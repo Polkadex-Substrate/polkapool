@@ -44,7 +44,7 @@ function RecipientChoice({ value, clear, children }: { value: string; clear: () 
         if (value) clear();
         setEditing(!expanded);
       }}>
-      {t('move.otherAddress')} <ChevronIcon className="chev" />
+      {t(value ? 'move.clearAddress' : 'move.otherAddress')} <ChevronIcon className="chev" />
     </button>
     <div hidden={!expanded} id={id}>{children}</div>
   </div>;
@@ -335,6 +335,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
     {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
   </>;
+  const inlineWallets = !route && !pending && !checking;
   const compact = !route && stage === 'move' && !pending && !s.review;
   const linked = <p id={linkedId} className="move-wide note">{t('move.linked')}</p>;
   const chainPrompt = s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>;
@@ -409,7 +410,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {!outOpen && t('move.closed', { direction: t('move.out', names) })}
             </p>}
             <div className="token-panel">
-              <div className="move-wallets">{incoming ? ethereumWallet : polkadexWallet}</div>
+              {inlineWallets && <div className="move-wallets">{incoming ? ethereumWallet : polkadexWallet}</div>}
               <label>{t('move.from', { network: incoming ? chain : names.network })}
                 <select className="input" aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
                   const from = e.target.value as AssetKey;
@@ -419,7 +420,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {amount}
             </div>
             <div className="token-panel">
-              <div className="move-wallets">{incoming ? polkadexWallet : ethereumWallet}</div>
+              {inlineWallets && <div className="move-wallets">{incoming ? polkadexWallet : ethereumWallet}</div>}
               <label>{t('move.to', { network: incoming ? names.network : chain })}
                 <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
                   onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
@@ -447,7 +448,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             {chainPrompt}
           </MoveCosts>}
         </fieldset>
-        {route && <div className="move-wallets">{polkadexWallet}{ethereumWallet}</div>}
+        {!inlineWallets && <div className="move-wallets">{polkadexWallet}{ethereumWallet}</div>}
         {!compact && chainPrompt}
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}

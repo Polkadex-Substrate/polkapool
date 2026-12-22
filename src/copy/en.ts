@@ -101,6 +101,7 @@ export const COPY = Object.freeze({
   'move.swapFirst': 'First swap {asset} on Polkadex',
   'move.amount': 'Amount of {asset}',
   'move.recipient': 'Address that gets the funds on {chain}',
+  'move.clearAddress': 'Clear other address',
   'move.otherAddress': 'Send to another address',
   'move.totalFees': 'Total fees',
   'move.feesAtReview': 'Check at review',
