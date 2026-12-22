@@ -84,8 +84,10 @@ for (const width of [320, 1280]) {
       const from = page.getByRole('button', { name: /^From (PDEX|tUSDT) Polkadex testnet$/ });
       await from.tap();
       const menu = page.getByRole('listbox', { name: 'From Polkadex testnet' });
-      const usdt = menu.getByRole('option', { name: 'tUSDT on Polkadex testnet' });
+      const usdt = menu.getByRole('option', { name: 'tUSDT Polkadex testnet' });
       await expect(usdt).toBeInViewport();
+      await expect(usdt).toHaveAccessibleName('tUSDT Polkadex testnet');
+      await expect(menu.getByRole('option').first()).toHaveAccessibleName('PDEX Polkadex testnet');
       const chip = (await from.boundingBox())!, list = (await menu.boundingBox())!;
       expect(list.y).toBeGreaterThanOrEqual(chip.y + chip.height);
       expect(list.y - chip.y - chip.height).toBeLessThanOrEqual(width === 320 ? 20 : 10);
@@ -97,7 +99,7 @@ for (const width of [320, 1280]) {
       await usdt.tap();
       await expect(from).toHaveAttribute('value', 'USDT');
       await from.click();
-      await menu.getByRole('option', { name: 'PDEX on Polkadex testnet' }).click();
+      await menu.getByRole('option', { name: 'PDEX Polkadex testnet' }).click();
       await expect(from).toHaveAttribute('value', 'PDEX');
       expect(wallet.signed).toHaveLength(0);
       expect(node.included).toHaveLength(0);

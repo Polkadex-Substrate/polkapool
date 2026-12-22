@@ -35,12 +35,19 @@ test('both button names keep the visible token and network in order after a flip
   expect(names()).toEqual(['From USD Home', 'To PDEX Home']);
 });
 
+test('visible token and network are separate words in the button and its options', async () => {
+  const { user } = await local();
+  expect([from().textContent, to().textContent]).toEqual(['PDEX Home', 'USD Home']);
+  await user.click(from());
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['PDEX Home', 'USD Home']);
+});
+
 test('either local balance reverses the pair and clears the price without losing exact output', async () => {
   const { user, swap, m } = await local();
   await user.click(from());
   expect(screen.getByRole('listbox', { name: 'From Home' })).toBeTruthy();
-  expect(screen.getByRole('option', { name: 'PDEX on Home' }).getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByRole('option', { name: 'USD on Home' }).querySelector('img')).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'PDEX Home' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('option', { name: 'USD Home' }).querySelector('img')).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(document.activeElement).toBe(from());
   expect([from().value, to().value]).toEqual(['PDEX', 'USDT']);
@@ -58,7 +65,7 @@ test('either local balance reverses the pair and clears the price without losing
   await user.type(screen.getByLabelText('You pay USD'), '8');
   await act(async () => { m.timers.runAll(); await flush(); });
   expect(m.f.counts.quote).toBeGreaterThan(calls);
-  await user.click(to()); await user.click(screen.getByRole('option', { name: 'USD on Home' }));
+  await user.click(to()); await user.click(screen.getByRole('option', { name: 'USD Home' }));
   await act(async () => { release(); m.timers.runAll(); await flush(); });
   expect(swap.getSnapshot()).toMatchObject({ form: { kind: 'exactIn', from: 'PDEX', text: '' }, quote: null });
   await user.click(flip());
@@ -72,7 +79,7 @@ test('a late pause blocks reversal, explains why and retains the entry through r
   await user.type(screen.getByLabelText('You pay PDEX'), '2');
   await user.click(to());
   pause(true);
-  await user.click(screen.getByRole('option', { name: 'PDEX on Home' }));
+  await user.click(screen.getByRole('option', { name: 'PDEX Home' }));
   expect(swap.getSnapshot().form).toMatchObject({ from: 'PDEX', text: '2' });
   for (const control of [from(), to(), flip()]) {
     if (control !== flip()) expect(control.disabled).toBe(true);
@@ -108,7 +115,7 @@ test('typeahead, dismissal and an asynchronous pause cannot silently change the 
   const { user, pause, refresh, swap } = await local();
   from().focus();
   await user.keyboard('{ArrowDown}u');
-  expect(document.activeElement).toBe(screen.getByRole('option', { name: 'USD on Home' }));
+  expect(document.activeElement).toBe(screen.getByRole('option', { name: 'USD Home' }));
   await user.tab();
   expect(screen.queryByRole('listbox')).toBeNull();
   await user.click(to());
@@ -125,7 +132,7 @@ test('typeahead, dismissal and an asynchronous pause cannot silently change the 
 test('an internal pointer press with no next focus target still selects the option', async () => {
   const { user, swap } = await local();
   await user.click(from());
-  const target = screen.getByRole('option', { name: 'USD on Home' });
+  const target = screen.getByRole('option', { name: 'USD Home' });
   fireEvent.pointerDown(target);
   fireEvent.blur(document.activeElement!, { relatedTarget: null });
   expect(target.isConnected).toBe(true);
@@ -138,8 +145,8 @@ test('ArrowUp opens the menu and the non-color mark stays on the selection as fo
   const { user } = await local();
   to().focus();
   await user.keyboard('{ArrowUp}{Home}');
-  const current = screen.getByRole('option', { name: 'USD on Home' });
-  const other = screen.getByRole('option', { name: 'PDEX on Home' });
+  const current = screen.getByRole('option', { name: 'USD Home' });
+  const other = screen.getByRole('option', { name: 'PDEX Home' });
   expect(document.activeElement).toBe(other);
   expect(current.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   expect(other.querySelector('svg')).toBeNull();
