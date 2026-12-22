@@ -312,3 +312,22 @@ test('a focused Refresh gives focus to the detected wallet', async () => {
   act(() => { window.dispatchEvent(new Event('focus')); });
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Connect Talisman' }));
 });
+
+test('closing the header on Activity keeps inline discovery active', async () => {
+  const win = { injectedWeb3: {} };
+  const wallet = new WalletController({ win, storage: memory(), hash, genesisHash: null, setTimeout: () => 0 });
+  function Both() {
+    return <WalletMenuProvider>
+      <WalletButton wallet={wallet} />
+      <WalletConnectOptions wallet={wallet} snapshot={useWalletSnapshot(wallet)} />
+    </WalletMenuProvider>;
+  }
+  render(<Both />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
+  expect(screen.getAllByRole('button', { name: 'Refresh page' })).toHaveLength(2);
+  await user.keyboard('{Escape}');
+  Object.assign(win.injectedWeb3, { talisman: ext([]) });
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(screen.queryByRole('button', { name: 'Connect Talisman' })).not.toBeNull();
+});
