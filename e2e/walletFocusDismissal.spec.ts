@@ -17,7 +17,7 @@ for (const fail of [false, true]) {
     await expect(page.getByRole('heading', { level: 1, name: COPY['nav.help'] })).toBeVisible();
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] });
-    const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+    const menu = page.getByRole('group', { name: COPY['wallet.none'] });
     const close = menu.getByRole('button', { name: COPY['wallet.close'] });
     const copy = menu.getByRole('button', { name: COPY['wallet.copyLink'] });
     const status = menu.getByRole('status', { name: COPY['wallet.linkCopyStatus'] });
@@ -29,6 +29,7 @@ for (const fail of [false, true]) {
     expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(320);
     await page.keyboard.press('Tab'); await expect(copy).toBeFocused();
     await page.keyboard.press('Enter'); await expect(status).toHaveText(COPY['wallet.copyingLink']);
+    await page.keyboard.press('Tab'); await expect(menu.getByRole('button', { name: 'Refresh page' })).toBeFocused();
     await page.keyboard.press('Tab'); await expect(menu).toHaveCount(0); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(await page.evaluate(() => {
       const active = document.activeElement;
