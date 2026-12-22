@@ -124,7 +124,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
   // Extensions may become available after the startup checks have finished.
   useEffect(() => {
     if (!empty || !wallet) return;
-    const detect = wallet.detectExtensions;
+    const detect = () => wallet.detectExtensions();
     detect();
     window.addEventListener('focus', detect);
     document.addEventListener('visibilitychange', detect);
