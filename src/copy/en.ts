@@ -182,7 +182,7 @@ export const COPY = Object.freeze({
   'move.state.noMessage': 'This app cannot describe the state of this move. Keep its reference, and do not send again until you have checked your wallet.',
   'move.noEstimate': '—',
   'move.etaIn': 'Most moves take about 20 minutes',
-  'move.etaOut': 'Most moves take about 5 minutes',
+  'move.etaOut': 'Funds can arrive in about 5 minutes',
   'move.waitOut': 'Funds often arrive in about 5 minutes. The app shows Received once the receiving network confirms the move. That can take longer.',
   'move.waitIn': 'Most moves take around 20 minutes in all. That includes about 13 minutes for Ethereum to confirm the move.',
   'move.untrackedDelivery': 'The saved record says the funds were sent. This app cannot check if they arrived. Keep this reference. Do not send again.',
