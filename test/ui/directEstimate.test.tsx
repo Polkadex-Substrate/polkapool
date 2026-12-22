@@ -121,3 +121,13 @@ test('while waiting for a wallet, explain the missing quote without sending a re
   expect(screen.getByText('Link your wallet to check the fees.')).toBeTruthy();
   expect(quote).not.toHaveBeenCalled();
 });
+
+test('a partial allowance needs a reset before the new grant', async () => {
+  const { quote, enter } = await setup('in');
+  const base = await quote(screenRoute, ETH, ETH, 1n);
+  quote.mockResolvedValue({ ...base, approval: base.send, allowance: 1n, approvalGasFee: 1000n, gasFee: 0n });
+  enter('1');
+  await tick();
+  expect(fees()).toContain('Fee to clear the old limit (estimate)');
+  expect(screen.getByText('Set the old limit to zero first. Then check the new fee.')).toBeTruthy();
+});
