@@ -182,11 +182,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     c.closeReview();
   }, [c]);
   useEffect(() => {
-    if (!s.review && dismissed.current) {
+    if (!s.review && !s.busy && dismissed.current) {
       dismissed.current = false;
       if (lostFocus()) focusFirst([reviewOpener.current]);
     }
-  }, [s.review]);
+  }, [s.review, s.busy]);
   // Only the arrival button hands focus to Swap. Restoring the same stage must not take focus.
   const focusSwap = useRef(false);
   useEffect(() => {
