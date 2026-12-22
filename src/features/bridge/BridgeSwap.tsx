@@ -424,7 +424,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
                 whyIn && t('move.in', names) + '. ' + whyIn,
                 whyOut && t('move.out', names) + '. ' + whyOut,
               ].filter(Boolean).join(' ')}{' '}
-              <Link className="link" to="/help?topic=move-closed" aria-label={t('move.helpLink')}>{t('nav.help')}</Link>
+              <Link className="link" to="/help?topic=move-closed">{t('move.helpLink')}</Link>
             </p>}
             <div className="token-panel">
               {inlineWallets && <div className="move-wallets">{incoming ? ethereumWallet : polkadexWallet}</div>}

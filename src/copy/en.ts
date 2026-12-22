@@ -101,7 +101,7 @@ export const COPY = Object.freeze({
   'move.noSigning': 'You cannot approve on Polkadex right now.',
   'move.helpLink': 'Help with moves',
   'help.q.moveClosed': 'Why is a move on hold?',
-  'help.moveClosed': 'Check Status to see which way you can send. Wait for the checks to pass, then try again.',
+  'help.moveClosed': 'Check Status for the move and app checks. Try again when the way is open and you can approve.',
   'move.closed': 'You cannot move tokens from {direction} right now.',
   'move.swapFirst': 'First swap {asset} on Polkadex',
   'move.amount': 'Amount of {asset}',
