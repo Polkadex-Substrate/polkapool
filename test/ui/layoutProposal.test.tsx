@@ -26,7 +26,7 @@ for (const state of ['incoming', 'outgoing'] as const) {
     expect(screen.getAllByText(COPY['move.enterAmount'])).toEqual([hint]);
     expect(card.querySelector('.quote-summary > .row span')?.textContent).toBe('—');
     expect(card.querySelector('.quote-summary > .small')?.textContent).toBe(
-      state === 'incoming' ? 'Most moves take about 20 minutes' : 'Most moves take about 5 minutes');
+      state === 'incoming' ? 'Most moves take about 20 minutes' : 'Funds can arrive in about 5 minutes');
     expect(card.querySelector('.move-details')?.textContent).toContain(COPY[state === 'incoming' ? 'move.waitIn' : 'move.waitOut']);
     expect(card.querySelector('.trade-support')).toBeNull();
     expect(card.querySelector('header .wallet-menu button')?.textContent).toContain(COPY['wallet.connectWallet']);

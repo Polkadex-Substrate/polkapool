@@ -46,7 +46,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
     const summary = page.locator('.move-card .quote-summary');
     const estimate = summary.getByText(COPY['move.waitOut'], { exact: true });
-    await expect(summary.getByText('Most moves take about 5 minutes', { exact: true })).toBeVisible();
+    await expect(summary.getByText('Funds can arrive in about 5 minutes', { exact: true })).toBeVisible();
     await expect(estimate).toBeHidden();
     await summary.locator('.move-details > summary').click();
     await expect(estimate).toBeVisible();

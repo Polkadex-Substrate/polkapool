@@ -27,7 +27,7 @@ for (const width of [320, 390, 1280]) for (const state of ['incoming', 'outgoing
     expect(await wallets.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThan(
       await first.evaluate(el => el.getBoundingClientRect().top));
     const eta = page.locator('.move-card .quote-summary > .small');
-    await expect(eta).toHaveText(state === 'incoming' ? 'Most moves take about 20 minutes' : 'Most moves take about 5 minutes');
+    await expect(eta).toHaveText(state === 'incoming' ? 'Most moves take about 20 minutes' : 'Funds can arrive in about 5 minutes');
     if (width === 390) {
       expect(await eta.evaluate(el => {
         const r = document.createRange(); r.selectNodeContents(el);
