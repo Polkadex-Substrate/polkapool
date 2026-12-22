@@ -68,7 +68,7 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked, empty
     </div>
     <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
     <details className="details-row move-details">
-      <summary>{t('move.more')} <ChevronIcon className="chev" /></summary>
+      <summary>{t('move.more')}{(staged || sale) && <span>{t('move.swapFirst', { asset: symbolOf(net, spend) })}</span>} <ChevronIcon className="chev" /></summary>
       {!unchecked && <>
         {staged && <>
           <h2>{t('move.stepSwap')}</h2>
@@ -360,6 +360,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     <p className="small muted">{t('move.pasteHint')}</p>
     <label>{t('move.pasteRecipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder="es" value={s.pastedRecipient} onChange={(e) => c.setPastedRecipient(e.target.value)} /></label>
   </> : <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>;
+  const swapOption = !incoming && (
+    <label className="check"><input type="checkbox" checked={swapFirst} disabled={!outOpen || (!swapOpen && !swapFirst)}
+      aria-describedby={swapOpen ? undefined : swapId} onChange={(e) => choose(direction, asset, e.target.checked)} />
+      {t('move.swapFirst', { asset: symbolOf(svc.net, other) })}</label>
+  );
   const guidance = <>
       <p className="muted move-intro">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro')}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
@@ -428,12 +433,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               <label>{t('move.receiveAmount')}<output className="muted">{t('value.unknown')}</output></label>
             </div>
             {!compact && linked}
-            {!incoming && <>
-              <label className="check"><input type="checkbox" checked={swapFirst} disabled={!outOpen || (!swapOpen && !swapFirst)}
-                aria-describedby={swapOpen ? undefined : swapId} onChange={(e) => choose(direction, asset, e.target.checked)} />
-                {t('move.swapFirst', { asset: symbolOf(svc.net, other) })}</label>
-              {!swapOpen && <p id={swapId} className="move-wide note">{t('route.blocked.route')}</p>}
-            </>}
+            {!compact && swapOption}
+            {!incoming && !swapOpen && <p id={swapId} className="move-wide note">{t('route.blocked.route')}</p>}
           </>}
           {route && amount}
           {route ? recipient : recipient && <RecipientChoice key={direction}
@@ -443,6 +444,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           </RecipientChoice>}
           {!route && !pending && !s.review && <MoveCosts svc={svc} incoming={incoming} asset={asset} spend={spend}
             staged={mixed && !sellMode} sale={sellMode} unchecked={s.error === 'move.routeUnchecked'} empty={!s.form.text.trim()}>
+            {swapOption}
             {linked}
             {guidance}
             {chainPrompt}
