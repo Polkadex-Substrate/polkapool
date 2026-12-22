@@ -309,9 +309,21 @@ test('a second tab finishing a Move clears its unchecked label', async () => {
     m.storage.setItem(key, encodeMoves([row, usdt]));
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
   };
-  sync(pdex);
+  const pinned = { ...pdex, route: { ...pdex.route, contract: TESTNET.bridge!.tokens.PDEX } };
+  sync(pinned);
   expect(m.services().move!.getSnapshot().unchecked).toContain(pdex.id);
-  sync({ ...pdex, state: 'delivered' });
+  sync({ ...pinned, state: 'delivered' });
   expect(m.services().move!.getSnapshot().unchecked).not.toContain(pdex.id);
   expect(screen.getByText(pdex.hash!).closest('li')!.textContent).toContain(t('move.state.delivered'));
+});
+
+test('Export and list pick up a replacement hash at the same Move stage', async () => {
+  const m = await open({ moves: [usdt] });
+  const key = movesKey(TESTNET.id);
+  const replace = (digit: string) => m.storage.setItem(key, encodeMoves([{ ...usdt, hash: HASH(digit) }]));
+  replace('7');
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+  expect(screen.queryByText(HASH('7'))).toBeTruthy();
+  replace('8');
+  act(() => { expect(JSON.parse(m.services().move!.exportHistory())[0].hash).toBe(HASH('8')); });
 });
