@@ -17,6 +17,7 @@ test('Pool comparison keeps fee, risk text and share information without changin
   expect(proposal.querySelector('.pool-overview > .pool-position')?.textContent).toBe('My share');
   const details = proposal.querySelector('details details');
   expect(details?.querySelector('summary .chev')).toBeTruthy();
+  expect(details?.querySelector('dl.pool-stats')).toBeTruthy();
   expect(details?.hasAttribute('open')).toBe(false);
   for (const text of ['Full risk', 'Supply', 'Depth', 'Rate']) expect(details?.textContent).toContain(text);
 });
