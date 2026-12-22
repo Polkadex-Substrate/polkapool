@@ -218,6 +218,8 @@ for (const [width, scale] of routeSizes) {
       await info.attach(`networks-${value}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
     await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: COPY['move.connectEthereum'], exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
