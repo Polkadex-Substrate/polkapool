@@ -124,12 +124,13 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked, empty
   return <div className="move-wide quote-summary">
     <div className="row">
       <strong>{estimate?.label ?? t('move.totalFees')}</strong>
-      <span>{estimate ? estimate.total : t(unchecked || reason ? 'value.unknown' : empty ? 'move.enterAmount' : 'move.feesAtReview')}</span>
+      <span>{estimate ? estimate.total : t(unchecked || reason ? 'value.unknown' : empty ? 'move.noEstimate' : 'move.feesAtReview')}</span>
     </div>
     {reason && <p className="muted small">{reason}</p>}
-    <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
+    <p className="muted small">{t(incoming ? 'move.etaIn' : 'move.etaOut')}</p>
     <details className="details-row move-details">
       <summary>{t('move.more')}{(staged || sale) && <span>{t('move.swapFirst', { asset: symbolOf(net, spend) })}</span>} <ChevronIcon className="chev" /></summary>
+      <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
       {!unchecked && <>
         {staged && <>
           <h2>{t('move.stepSwap')}</h2>
@@ -491,8 +492,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               ].filter(Boolean).join(' ')}{' '}
               <Link className="link" to="/help?topic=move-closed">{t('move.helpLink')}</Link>
             </p>}
+            {inlineWallets && <div className="move-wide move-wallets">
+              {incoming ? ethereumWallet : polkadexWallet}
+              {incoming ? polkadexWallet : ethereumWallet}
+            </div>}
             <div className="token-panel">
-              {inlineWallets && <div className="move-wallets">{incoming ? ethereumWallet : polkadexWallet}</div>}
               <label>{t('move.from', { network: incoming ? chain : names.network })}
                 <select className="input" aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
                   const from = e.target.value as AssetKey;
@@ -502,7 +506,6 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {amount}
             </div>
             <div className="token-panel">
-              {inlineWallets && <div className="move-wallets">{incoming ? polkadexWallet : ethereumWallet}</div>}
               <label>{t('move.to', { network: incoming ? names.network : chain })}
                 <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
                   onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
@@ -540,7 +543,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           {t(s.walletPending ? 'move.walletWait'
             : s.busy || checking ? 'move.checking'
             : walletAction ?? (sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review'))}</button>}
-        {!pending && needsAmount && <p id={amountId} className="muted small center">{t('move.enterAmount')}</p>}
+        {!pending && needsAmount && <p id={amountId} className="sr-only">{t('move.enterAmount')}</p>}
         {actionError}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}

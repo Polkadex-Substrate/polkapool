@@ -21,7 +21,21 @@ for (const width of [320, 390, 1280]) for (const state of ['incoming', 'outgoing
     await expect(page.locator('.move-details > summary')).toBeVisible();
     await expect(page.locator('.move-steps')).toBeHidden();
     await expect(page.locator('.recipient-choice input')).toBeHidden();
-    await expect(page.locator('.token-panel > .move-wallets:first-child')).toHaveCount(2);
+    const wallets = page.locator('.move-fields > .move-wallets');
+    await expect(wallets.getByRole('button')).toHaveCount(2);
+    const first = page.locator('.move-fields .token-panel').first();
+    expect(await wallets.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThan(
+      await first.evaluate(el => el.getBoundingClientRect().top));
+    const eta = page.locator('.move-card .quote-summary > .small');
+    await expect(eta).toHaveText(state === 'incoming' ? 'Most moves take about 20 minutes' : 'Funds can arrive in about 5 minutes');
+    if (width === 390) {
+      expect(await eta.evaluate(el => {
+        const r = document.createRange(); r.selectNodeContents(el);
+        return r.getClientRects().length;
+      })).toBe(1);
+    }
+    await expect(page.locator('.move-card .quote-summary > .row span')).toHaveText('-');
+    await expect(page.getByText(COPY['move.enterAmount'], { exact: true })).toHaveCSS('position', 'absolute');
     await capture('compact');
     await checkMoveCard(page);
     await expect(page.getByRole('button', { name: COPY['move.connectEthereum'] })).toBeVisible();

@@ -22,6 +22,12 @@ for (const state of ['incoming', 'outgoing'] as const) {
     const hint = document.getElementById(button.getAttribute('aria-describedby')!)!;
     expect(hint.textContent).toBe(COPY['move.enterAmount']);
     expect(hint.closest('details')).toBeNull();
+    expect(hint.classList.contains('sr-only')).toBe(true);
+    expect(screen.getAllByText(COPY['move.enterAmount'])).toEqual([hint]);
+    expect(card.querySelector('.quote-summary > .row span')?.textContent).toBe('-');
+    expect(card.querySelector('.quote-summary > .small')?.textContent).toBe(
+      state === 'incoming' ? 'Most moves take about 20 minutes' : 'Funds can arrive in about 5 minutes');
+    expect(card.querySelector('.move-details')?.textContent).toContain(COPY[state === 'incoming' ? 'move.waitIn' : 'move.waitOut']);
     expect(card.querySelector('.trade-support')).toBeNull();
     expect(card.querySelector('header .wallet-menu button')?.textContent).toContain(COPY['wallet.connectWallet']);
     const details = card.querySelector('.move-steps')!.closest('details')!;
@@ -44,7 +50,10 @@ for (const state of ['incoming', 'outgoing'] as const) {
     const panels = card.querySelectorAll('.move-fields .token-panel');
     expect(panels).toHaveLength(2);
     const wallets = [COPY['move.connectEthereum'], COPY['move.connectPolkadex']];
-    expect(Array.from(panels, p => p.firstElementChild?.textContent)).toEqual(state === 'incoming' ? wallets : wallets.reverse());
+    const row = card.querySelector('.move-fields > .move-wallets')!;
+    expect(row.nextElementSibling).toBe(panels[0]);
+    expect(Array.from(row.querySelectorAll('button'), b => b.textContent)).toEqual(state === 'incoming' ? wallets : wallets.reverse());
+    expect(card.querySelector('.token-panel .move-wallets')).toBeNull();
     expect(panels[0]!.querySelector('input')).toBe(screen.getByLabelText(/^Amount of/));
     expect(panels[1]!.querySelector('output')!.textContent).toBe(COPY['value.unknown']);
     expect(card.querySelectorAll('.move-steps li')).toHaveLength(2);

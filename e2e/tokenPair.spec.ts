@@ -216,11 +216,22 @@ for (const [width, scale] of routeSizes) {
           && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
       })).toBe(true);
       await info.attach(`networks-${value}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      const ethereum = COPY['move.connectEthereum'], polkadex = COPY['move.connectPolkadex'];
+      const buttons = value === 'in' ? [ethereum, polkadex] : [polkadex, ethereum];
+      for (const name of buttons) {
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
+      }
+      await page.keyboard.press('Tab');
+      const source = value === 'in' ? 'From Sepolia' : 'From Polkadex testnet';
+      await expect(page.getByRole('combobox', { name: source, exact: true })).toBeFocused();
+      for (const name of buttons.reverse()) {
+        await page.keyboard.press('Shift+Tab');
+        await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
+      }
+      await page.keyboard.press('Shift+Tab');
+      await expect(networks).toBeFocused();
     }
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: COPY['move.connectEthereum'], exact: true })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
