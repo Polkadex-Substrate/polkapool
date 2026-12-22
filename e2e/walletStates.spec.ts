@@ -1,4 +1,5 @@
 import { COPY } from '../src/copy/en.ts';
+import { test as disconnected } from './support/disconnected.ts';
 import { connection, expect, open, test } from './support/fixtures.ts';
 
 test.use({ viewport: { width: 320, height: 700 } });
@@ -39,8 +40,32 @@ test('wallet setup takes priority over the return link until dismissed', async (
   const link = page.getByRole('link', { name: COPY['shell.backToSwap'] });
   const pink = await link.evaluate(el => getComputedStyle(el).backgroundColor);
   await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
-  await expect(page.getByRole('button', { name: 'Refresh page' })).toHaveCSS('background-color', pink);
+  await expect(page.getByRole('button', { name: 'Refresh page' })).not.toHaveCSS('background-color', pink);
   await expect(link).not.toHaveCSS('background-color', pink);
   await page.keyboard.press('Escape');
   await expect(link).toHaveCSS('background-color', pink);
 });
+
+for (const width of [320, 1280]) {
+  disconnected(`toolbar help and passive wallet discovery at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
+    await expect(page.locator('.swap-form .btn-cta')).toHaveText(COPY['nav.swap']);
+    const menu = page.locator('.wallet-panel');
+    await expect(menu.getByText(/browser toolbar/)).toBeVisible();
+    const refresh = menu.getByRole('button', { name: 'Refresh page' });
+    await expect(refresh).toHaveCSS('text-decoration-line', 'underline');
+    await expect(refresh).toBeInViewport();
+    expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await info.attach(`toolbar-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.evaluate(() => {
+      Object.assign(window, { injectedWeb3: { talisman: { enable: () => { throw new Error('unexpected access'); } } } });
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect(menu.getByRole('button', { name: /Connect Talisman/ })).toBeVisible();
+    await expect(refresh).toHaveCount(0);
+    await info.attach(`detected-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+  });
+}

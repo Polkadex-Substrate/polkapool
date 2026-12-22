@@ -27,7 +27,7 @@ test('primary action resting, hover and disabled text colors meet the normal-tex
 });
 
 test('the action behind wallet refresh uses a readable secondary surface', () => {
-  const selector = 'body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .btn-accent:not(:disabled):not([aria-disabled="true"]))';
+  const selector = 'body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-danger), .btn-accent:not(:disabled):not([aria-disabled="true"]))';
   const style = css.split(selector + ' {')[1]?.split('}')[0];
   expect(style).toContain('background: var(--surface-2)');
   expect(style).toContain('color: var(--text)');

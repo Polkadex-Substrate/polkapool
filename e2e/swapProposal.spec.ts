@@ -35,7 +35,7 @@ for (const width of [320, 1280]) for (const size of [1, 2]) {
     const pink = await background();
     await primary.focus(); await page.keyboard.press('Enter');
     await expect(page.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Refresh page' })).toHaveCSS('background-color', pink);
+    await expect(page.getByRole('button', { name: 'Refresh page' })).not.toHaveCSS('background-color', pink);
     expect(await background()).not.toBe(pink);
     await page.keyboard.press('Escape');
     await expect(primary).toHaveCSS('background-color', pink);

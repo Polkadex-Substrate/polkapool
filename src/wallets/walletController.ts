@@ -98,7 +98,8 @@ export class WalletController {
     for (const cb of this.listeners) { try { cb(); } catch { /* ignore */ } }
   }
 
-  private look = (): void => {
+  /** Check injected providers without enabling them or reading accounts. */
+  detectExtensions = (): void => {
     const ext = listInjected(this.d.win);
     if (ext.join(',') !== this.snap.extensions.join(',')) this.set({ extensions: ext, env: detectEnvironment(this.d.win as EnvWindowLike | null) });
   };
@@ -107,7 +108,7 @@ export class WalletController {
   start(): void {
     this.stopped = false;
     const later = (fn: () => void, ms: number): void => { this.timers.push(this.d.setTimeout(() => { if (!this.stopped) fn(); }, ms)); };
-    for (const ms of [300, 1000, 3000]) later(this.look, ms);
+    for (const ms of [300, 1000, 3000]) later(this.detectExtensions, ms);
     const prev = this.session.connected();
     const src = this.session.source();
     if (prev && src && !this.session.isDisconnected()) later(() => { void this.connect(src, true); }, 300);
@@ -163,7 +164,7 @@ export class WalletController {
 
   /** Ask every connected extension again and look for new ones ("Account not listed? Refresh"). */
   refresh(): void {
-    this.look();
+    this.detectExtensions();
     for (const key of [...this.enabled.keys()]) void this.connect(key, true);
   }
 
