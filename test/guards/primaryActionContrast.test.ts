@@ -43,3 +43,7 @@ test('amounts show focus on the card without the global glow around the number',
     expect(contrast(token('focus'), token(background))).toBeGreaterThanOrEqual(3);
   }
 });
+
+test('forced colors keep the focus ring on the existing card edge when shadows disappear', () => {
+  expect(css).toMatch(/@media \(forced-colors: active\)\s*\{\s*\.token-panel:focus-within \{ outline: 2px solid currentColor; outline-offset: -2px; \}/);
+});
