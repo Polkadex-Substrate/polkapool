@@ -69,6 +69,8 @@ test.each([123456789123n, -123456789123n])('single-source smoke checks the confi
   } else {
     expect(r.code, r.out).toBe(1);
     expect(r.out).toContain('FAILED  config limits.singleSourceSwapCapUsdt');
+    expect(r.out).toContain('NOT SET the session checks');
+    expect(r.out).not.toContain('start-up self-check');
     expect(r.out).toMatch(/^NOT READY$/m);
   }
 });
@@ -84,6 +86,12 @@ test('with the mainnet config as it is: NOT READY, each null named, what the cha
   for (const m of ['assets.USDT', 'pool.lpTokenId', 'status.publicKeys', 'rpc.crossCheck or limits.singleSourceSwapCapUsdt']) expect(r.out).toContain(`NOT SET config ${m} is null`);
   expect(r.out).toContain('NOT SET the session checks (self-check, quotes, fee, call, cross-check) wait for the values above');
   expect(r.out).toMatch(/^NOT READY$/m);
+});
+
+test('a temporary cross-check probe cannot fill a missing mainnet price-source setting', async () => {
+  const r = await smoke(['--network', 'polkadex', '--rpc', url, '--cross-check', url]);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain('NOT SET config rpc.crossCheck or limits.singleSourceSwapCapUsdt is null');
 });
 
 test('--write saves the capture the mainnet fixture tests read, with the v14, v15 and v16 metadata', async () => {
