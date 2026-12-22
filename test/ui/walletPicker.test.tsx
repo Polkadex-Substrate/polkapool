@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testi
 import userEvent from '@testing-library/user-event';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
-import { WalletButton, WalletConnectOptions, WalletMenuProvider, extensionName } from '../../src/ui/WalletMenu.tsx';
+import { WalletButton, WalletConnectOptions, WalletMenuProvider, useWalletSnapshot, extensionName } from '../../src/ui/WalletMenu.tsx';
 import { WalletController } from '../../src/wallets/walletController.ts';
 import type { InjectedAccountLike, InjectedWindowLike } from '../../src/wallets/injected.ts';
 import { t } from '../../src/copy/en.ts';
@@ -283,4 +283,32 @@ test('opening the picker checks again and dismissal ends passive discovery', asy
   expect(wallet.getSnapshot().extensions).toEqual([]);
   await user.click(open);
   expect(wallet.getSnapshot().extensions).toEqual(['talisman']);
+});
+
+test('Activity inline guidance detects a wallet without the header and keeps outside focus', async () => {
+  const win = { injectedWeb3: {} };
+  const wallet = new WalletController({ win, storage: memory(), hash, genesisHash: null, setTimeout: () => 0 });
+  function Inline() {
+    return <WalletConnectOptions wallet={wallet} snapshot={useWalletSnapshot(wallet)} />;
+  }
+  render(<><button>Outside</button><Inline /></>);
+  expect(screen.getByRole('button', { name: 'Refresh page' })).toBeTruthy();
+  const outside = screen.getByRole('button', { name: 'Outside' });
+  outside.focus();
+  Object.assign(win.injectedWeb3, { talisman: ext([]) });
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(screen.getByRole('button', { name: 'Connect Talisman' })).toBeTruthy();
+  expect(document.activeElement).toBe(outside);
+});
+
+test('a focused Refresh gives focus to the detected wallet', async () => {
+  const win = { injectedWeb3: {} };
+  mount(win);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh page' }));
+  Object.assign(win.injectedWeb3, { talisman: ext([]) });
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Connect Talisman' }));
 });
