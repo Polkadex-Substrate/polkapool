@@ -996,12 +996,18 @@ export class MoveController {
     });
     r.dailyLeft = left;
   }
+  /** Read only. The form must never install its preview as an approvable review. */
+  async readQuote(): Promise<MoveReview> {
+    const review = await this.prepare();
+    if (this.capped(review)) await this.checkPayout(review);
+    return review;
+  }
+
   async review(): Promise<void> {
     if (this.s.busy || this.pending()) return;
     const version = ++this.version; this.update({ busy: true, review: null, error: null });
     try {
-      const review = await this.prepare();
-      if (this.capped(review)) await this.checkPayout(review);
+      const review = await this.readQuote();
       if (version === this.version) this.update({ review, recipientConfirmed: false });
     }
     // review() only reads (nothing is signed or submitted before confirm()), so an unrecognised error truthfully says nothing was sent.

@@ -12,12 +12,12 @@ import { percentText, shortAddress, symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
 import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from '../../wallets/eip6963.ts';
 import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
-import type { MoveController, MoveReview } from './controller.ts';
+import type { MoveController, MoveReview, MoveSnapshot } from './controller.ts';
 import { MoveProgress } from './MoveRecords.tsx';
 import { windowText } from './windowText.ts';
 import { SwapRecoverySaveStatus } from './SwapRecoverySaveStatus.tsx';
 import { AddressLine } from './AddressLine.tsx';
-import { arrivalSpend } from '../../core/bridge/amount.ts';
+import { arrivalSpend, bridgeBudget } from '../../core/bridge/amount.ts';
 import type { SwapController } from '../swap/controller.ts';
 import { focusFirst, lostFocus } from '../../ui/focusFallback.ts';
 import { useFocusMoveAfterReview } from '../../ui/focusHooks.ts';
@@ -50,22 +50,81 @@ function RecipientChoice({ value, clear, children }: { value: string; clear: () 
   </div>;
 }
 
-// A transfer has no quote until review. Only a staged swap has a separate
-// local review. The one-approval sale has a single network fee and a minimum.
-function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked, empty, children }: {
+function estimateProblem(error: unknown): string {
+  switch (error instanceof Error && error.message) {
+    case 'move.balance': return t('move.estimateBalance');
+    case 'move.capExceeded': return t('move.estimateCap');
+    case 'move.roundsToZero':
+    case 'move.precision':
+    case 'move.amountInvalid': return t('move.estimateAmount');
+    case 'move.pastedInvalid':
+    case 'move.evmAddress': return t('move.estimateAddress');
+    default: return t('move.estimateFailed');
+  }
+}
+
+// Snapshot identity invalidates a quote on the very first render after a
+// form, account or runtime change. Never reuse a preview for approval.
+function useDirectEstimate(c: MoveController, snapshot: MoveSnapshot | null) {
+  const [result, setResult] = useState<{ snapshot: MoveSnapshot; quote: MoveReview | string }>();
+  useEffect(() => {
+    setResult(undefined);
+    if (!snapshot) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      const quote = await c.readQuote().catch(estimateProblem);
+      if (!active) return;
+      setResult({ snapshot, quote });
+      timer = setTimeout(() => {
+        setResult(undefined);
+        timer = setTimeout(read, 400);
+      }, 30_000);
+    };
+    timer = setTimeout(read, 400);
+    return () => { active = false; clearTimeout(timer); };
+  }, [c, snapshot]);
+  return result?.snapshot === snapshot ? result.quote : undefined;
+}
+
+function estimateText(r: MoveReview, net: AppServicesValue['net']) {
+  const incoming = r.form.direction === 'in';
+  const symbol = symbolOf(net, r.form.asset);
+  const currency = incoming ? net.bridge!.nativeCurrency : { symbol: symbolOf(net, 'PDEX'), decimals: net.assets.PDEX.decimals };
+  const native = (n: bigint) => toDecimalString(n, currency.decimals);
+  const same = !incoming && r.form.asset === 'PDEX';
+  const token = toDecimalString(r.tokenFee, incoming ? r.route.evmDecimals : r.route.localDecimals);
+  const gas = bridgeBudget(r.amount, r.tokenFee, 0n, r.networkFee, false).native;
+  const permission = !!r.evm?.approval;
+  const reset = permission && r.evm!.allowance > 0n;
+  const total = permission ? gas : gas + r.deliveryFee + (same ? r.tokenFee : 0n);
+  const prefix = !permission && !same && r.tokenFee ? token + ' ' + symbol + ' + ' : '';
+  return {
+    label: t(reset ? 'move.estimateReset' : permission ? 'move.estimatePermission' : 'move.estimateFees'),
+    note: reset ? t('move.estimateNew') : permission ? t('move.estimateAfter') : null,
+    minimum: toDecimalString(r.received, incoming ? r.route.localDecimals : r.route.evmDecimals) + ' ' + symbol,
+    total: prefix + native(total) + ' ' + currency.symbol, permission,
+    token, delivery: native(r.deliveryFee), gas: native(gas),
+  };
+}
+
+function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked, empty, estimate, reason, children }: {
+  estimate: ReturnType<typeof estimateText> | undefined; reason: string | null;
   empty: boolean; children: ReactNode;
   svc: AppServicesValue; incoming: boolean; asset: AssetKey; spend: AssetKey; staged: boolean; sale: boolean; unchecked: boolean;
 }) {
   const { net } = svc;
   const bridge = net.bridge!;
   const native = incoming ? bridge.nativeCurrency.symbol : symbolOf(net, 'PDEX');
-  const fee = (label: string, unit: string) => <div>
-    <dt>{t('move.feeUnit', { fee: label, unit })}</dt><dd>{t('value.unknown')}</dd>
+  const fee = (label: string, unit: string, value?: string) => <div>
+    <dt>{t('move.feeUnit', { fee: label, unit })}</dt><dd>{value ?? t('value.unknown')}</dd>
   </div>;
   return <div className="move-wide quote-summary">
-    <div className="row"><strong>{t('move.totalFees')}</strong>
-      <span>{t(unchecked ? 'value.unknown' : empty ? 'move.enterAmount' : 'move.feesAtReview')}</span>
+    <div className="row">
+      <strong>{estimate?.label ?? t('move.totalFees')}</strong>
+      <span>{estimate ? estimate.total : t(unchecked || reason ? 'value.unknown' : empty ? 'move.enterAmount' : 'move.feesAtReview')}</span>
     </div>
+    {reason && <p className="muted small">{reason}</p>}
     <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
     <details className="details-row move-details">
       <summary>{t('move.more')}{(staged || sale) && <span>{t('move.swapFirst', { asset: symbolOf(net, spend) })}</span>} <ChevronIcon className="chev" /></summary>
@@ -80,9 +139,9 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked, empty
         </>}
         <dl className="kv quote-essentials">
           {sale && fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
-          {fee(t('move.tokenFee'), symbolOf(net, asset))}
-          {fee(t('move.deliveryFee'), native)}
-          {fee(t('wallet.gas'), native)}
+          {fee(t('move.tokenFee'), symbolOf(net, asset), estimate?.token)}
+          {fee(t('move.deliveryFee'), native, estimate?.delivery)}
+          {fee(t('wallet.gas'), native, estimate?.permission ? undefined : estimate?.gas)}
         </dl>
         <p className="muted small">{t(sale ? 'move.checkSale' : staged ? 'move.checkAfterSwap' : 'move.checkReceipt')}</p>
       </>}
@@ -315,6 +374,12 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     ? needLocal ? incoming ? 'move.receivePolkadex' : 'move.sendPolkadex'
       : needEthereum ? incoming ? 'move.sendEthereum' : 'move.receiveEthereum' : null
     : null;
+  const direct = !route && stage === 'move' && !mixed && !blocked && !needsAmount && !pending && !s.busy && !s.review && !s.error;
+  const quote = useDirectEstimate(c, direct && !walletAction ? s : null);
+  const estimate = typeof quote === 'object' ? estimateText(quote, svc.net) : undefined;
+  const reason = !direct ? null : walletAction ? t('move.estimateWallet')
+    : quote === undefined ? t('move.estimateWait') : typeof quote === 'string' ? quote
+    : estimate!.note;
   const openWallet = async () => {
     const request = ++lookup.current;
     const valid = c.directWalletCheck();
@@ -430,7 +495,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
                 <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
                   onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
               </label>
-              <label>{t('move.receiveAmount')}<output className="muted">{t('value.unknown')}</output></label>
+              <label>{t(estimate ? 'move.estimateMinimum' : 'move.receiveAmount')}<output className="muted">{estimate?.minimum ?? t('value.unknown')}</output></label>
             </div>
             {!compact && linked}
             {!compact && swapOption}
@@ -442,7 +507,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             clear={() => incoming ? c.setPastedRecipient('') : c.setForm({ recipient: '' })}>
             {recipient}
           </RecipientChoice>}
-          {!route && !pending && !s.review && <MoveCosts svc={svc} incoming={incoming} asset={asset} spend={spend}
+          {!route && !pending && !s.review && <MoveCosts estimate={estimate} reason={reason} svc={svc} incoming={incoming} asset={asset} spend={spend}
             staged={mixed && !sellMode} sale={sellMode} unchecked={s.error === 'move.routeUnchecked'} empty={!s.form.text.trim()}>
             {swapOption}
             {linked}

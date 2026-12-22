@@ -63,6 +63,16 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     const recipient = '0x' + '12'.repeat(20);
     await page.getByRole('button', { name: 'Send to another address' }).click();
     await page.getByLabel(t('move.recipient', { chain: 'Sepolia' })).fill(recipient);
+    const minimum = page.getByRole('status', { name: 'You get at least (estimate)', exact: true });
+    await expect(minimum).toHaveText('2 tUSDT');
+    const costs = page.locator('.move-card .quote-summary > .row');
+    await expect(costs).toContainText('1 tUSDT + 0.01848 PDEX');
+    await expect(costs).toContainText('Fees to pay (estimate)');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await costs.scrollIntoViewIfNeeded();
+    await info.attach('direct-estimate', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
     const review = page.locator('.move-card .btn-cta');
     await review.click();
     const dialog = page.getByRole('dialog', { name: COPY['move.reviewTitle'] });
