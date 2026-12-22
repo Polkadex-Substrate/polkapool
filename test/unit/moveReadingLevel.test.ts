@@ -1317,6 +1317,7 @@ test.each([
 
 test('direct Move estimate labels and quote reasons read at grade five', () => {
   for (const key of ['move.estimateMinimum', 'move.estimateFees', 'move.estimatePermission',
+    'move.estimateBalance', 'move.estimateCap', 'move.estimateAmount', 'move.estimateAddress',
     'move.estimateReset', 'move.estimateNew', 'move.estimateAfter', 'move.estimateFailed', 'move.estimateWait', 'move.estimateWallet'] as const) {
     expect(grade(COPY[key]), key).toBeLessThanOrEqual(5);
   }

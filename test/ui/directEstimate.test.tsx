@@ -131,3 +131,36 @@ test('a partial allowance needs a reset before the new grant', async () => {
   expect(fees()).toContain('Fee to clear the old limit (estimate)');
   expect(screen.getByText('Set the old limit to zero first. Then check the new fee.')).toBeTruthy();
 });
+
+test('a route that reopens cannot resurrect an expired quote during the next read', async () => {
+  const { enter, c, m, quote } = await setup('in');
+  enter('1');
+  await tick();
+  expect(minimum()).toBe('1 tUSDT');
+  const gate = vi.spyOn(c, 'allows').mockReturnValue(false);
+  const previous = c.getSnapshot();
+  act(() => m.services().swap!.setText('1'));
+  expect(screen.queryByText('1 tUSDT')).toBeNull();
+  await tick(31_000);
+  gate.mockRestore();
+  quote.mockImplementationOnce(() => new Promise(() => {}));
+  act(() => m.services().swap!.setText('2'));
+  expect(c.getSnapshot()).toBe(previous);
+  await tick();
+  expect(screen.queryByText('1 tUSDT')).toBeNull();
+  expect(quote).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ['move.balance', 'You need more funds for this move.'],
+  ['move.capExceeded', 'This amount is over the limit.'],
+  ['move.amountInvalid', 'Check the amount you want to send.'],
+  ['move.evmAddress', 'Check the address you want to use.'],
+] as const)('explain %s without showing raw errors', async (key, line) => {
+  const { enter, c } = await setup('in');
+  vi.spyOn(c, 'readQuote').mockRejectedValue(new Error(key));
+  enter('1');
+  await tick();
+  expect(screen.getByText(line)).toBeTruthy();
+  expect(screen.queryByText(key)).toBeNull();
+});
