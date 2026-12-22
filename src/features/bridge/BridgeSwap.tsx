@@ -173,6 +173,20 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const setSwapFirst = (swapFirst: boolean) => c.setWorkspace({ swapFirst });
   const [checking, setChecking] = useState(false);
   useFocusMoveAfterReview(!!s.review, s.record?.id ?? null);
+  // A pending quote disables the fieldset. Chromium blurs its input before the
+  // dialog mounts, so the normal modal cleanup can only restore focus to body.
+  const reviewOpener = useRef<HTMLElement | null>(null);
+  const dismissed = useRef(false);
+  const closeReview = useCallback(() => {
+    dismissed.current = true;
+    c.closeReview();
+  }, [c]);
+  useEffect(() => {
+    if (!s.review && dismissed.current) {
+      dismissed.current = false;
+      if (lostFocus()) focusFirst([reviewOpener.current]);
+    }
+  }, [s.review]);
   // Only the arrival button hands focus to Swap. Restoring the same stage must not take focus.
   const focusSwap = useRef(false);
   useEffect(() => {
@@ -468,6 +482,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           if (!route && !canChoose(direction, mixed)) { c.clearError(); return; }
           if (needsAmount) return;
           if (walletAction) { void openWallet(); return; }
+          if (reviewable) reviewOpener.current = e.currentTarget.querySelector<HTMLElement>(':focus');
           void (reviewable ? c.review() : startOut());
         }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
@@ -591,15 +606,14 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       {!s.unreadableKept && s.error !== 'move.unreadableNotKept' && <p role="alert">{t('move.unreadableNotKept')}</p>}
     </section>
     {stage !== 'move' && !restoring && localSwap(() => c.allowsRoute(stage === 'localIn' ? 'in' : 'out'))}
-    {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} />}
+    {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} close={closeReview} />}
   </>;
 }
 
-function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: MoveReview; svc: AppServicesValue }) {
+function MoveReviewSheet({ c, review: r, svc, close }: { c: MoveController; review: MoveReview; svc: AppServicesValue; close: () => void }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
   const heading = useRef<HTMLHeadingElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => c.closeReview(), [c]);
   useModalDialog(box, heading, close);
   const incoming = r.form.direction === 'in', decimals = incoming ? r.route.evmDecimals : r.route.localDecimals;
   const symbol = symbolOf(svc.net, r.form.asset), fmt = (v: bigint) => `${toDecimalString(v, decimals)} ${symbol}`;

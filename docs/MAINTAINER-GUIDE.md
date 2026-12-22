@@ -778,10 +778,11 @@ change in a PR or on main. Its artifact contains 14 PNGs for Sprint 4 screen 23
 and Sprint 5 screens 12 and 13. Record the run URL and commit in the release issue
 after reviewing the desktop and phone layouts.
 
-With both suites enabled, six cases still use `test.fixme`. Sprint 4 screens
+With both suites enabled, five cases still use `test.fixme`. Sprint 4 screens
 7, 8, 10 and 29 need live route or state changes, error handling or a custom
-review window. Sprint 5 screens 11 and 15 need a live route. Screen 14 uses a
-saved checkpoint and two fixture accounts. Track live evidence separately.
+review window. Sprint 5 screen 15 needs a live route. Screen 11 uses simulated
+route reads to check keyboard focus on review and after Back. Screen 14 uses
+a saved checkpoint and two fixture accounts. Track live evidence separately.
 Replace a `fixme` only when a fixture can exercise the intended state.
 
 ### 8.10 Live, read-only scripts
