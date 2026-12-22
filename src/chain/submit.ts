@@ -11,7 +11,7 @@
 // - Natives (timers, head subscriptions) are injected and called unbound.
 
 import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
-import { classifyPoolRejection, isTransportFailure, isWalletRejection, WALLET_CHANGED } from '../core/errors/polkadexErrors.ts';
+import { classifyPoolRejection, isTransportFailure, isWalletRejection, WALLET_TIMEOUT, WALLET_CHANGED } from '../core/errors/polkadexErrors.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
 import type { TypeRegistry } from '@polkadot/types';
@@ -97,6 +97,19 @@ export function eraStart(registry: Decoder, p: AskedPayload | undefined): number
   return era.isMortalEra ? era.asMortalEra.birth(BigInt(p.blockNumber)) : null;
 }
 
+class WalletTimeout extends Error {}
+
+// Race only the extension. Once this rejects, even a late signed transaction
+// cannot reach the SDK. Never time out the subsequent network submission.
+async function walletReply(reply: Promise<SignerResult>): Promise<SignerResult> {
+  let timer: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new WalletTimeout()), 60_000);
+  });
+  try { return await Promise.race([reply, deadline]); }
+  finally { clearTimeout(timer!); }
+}
+
 interface WalletSigner {
   signPayload?(p: AskedPayload): Promise<SignerResult>;
   signRaw?(p: SignerPayloadRaw): Promise<SignerResult>;
@@ -145,12 +158,12 @@ export function checkedSigner(
         const payload = (registry as TypeRegistry).createType('ExtrinsicPayload', asked, { version: asked.version });
         const data = u8aToHex(payload.toU8a({ method: true }));
         hooks.requested?.();
-        const { id, signature } = await s.signRaw!({ address: asked.address, data, type: 'payload' });
+        const { id, signature } = await walletReply(s.signRaw!({ address: asked.address, data, type: 'payload' }));
         return { id, signature };
       }
       hooks.requested?.();
       // The SDK reads the result again. Hand it the same immutable bytes we check here.
-      const { id, signature, signedTransaction: raw } = await s.signPayload(asked);
+      const { id, signature, signedTransaction: raw } = await walletReply(s.signPayload(asked));
       if (!raw) return { id, signature }; // empty or null is a signature only
       const signedTransaction = typeof raw === 'string' ? raw : u8aToHex(raw);
       let changed: string[], hash = '';
@@ -163,7 +176,7 @@ export function checkedSigner(
       onKept(hash);
       return { id, signature, signedTransaction };
     },
-    ...(s.signRaw ? { async signRaw(p: SignerPayloadRaw) { hooks.check?.(); hooks.requested?.(); return s.signRaw!(p); } } : {}),
+    ...(s.signRaw ? { async signRaw(p: SignerPayloadRaw) { hooks.check?.(); hooks.requested?.(); return walletReply(s.signRaw!(p)); } } : {}),
     ...(s.update ? { update: s.update.bind(s) } : {}),
   };
 }
@@ -357,7 +370,9 @@ export function submit(
         stop();
       } else if (!finished) {
         const signed = tx.isSigned === true;
-        const event = eventForThrow(err, signed);
+        const event: TxEvent = err instanceof WalletTimeout && !signed
+          ? { type: 'thrown', failure: { code: WALLET_TIMEOUT.code } }
+          : eventForThrow(err, signed);
         // The hash the library would have reported, so Activity and the
         // by-hash check can find the transaction if it did go out. A node
         // refusal after the approval keeps it too: the sending window then

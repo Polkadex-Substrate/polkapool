@@ -234,6 +234,7 @@ export const REPLACED: UserError = Object.freeze({ main: 'err.replaced.main', sp
 export const UNKNOWN_EXTENSION: UserError = Object.freeze({ main: 'err.unknownExtension.main', spent: 'nothing', code: 'sign.UnknownExtension' });
 /** A mode 1 wallet's metadata hash could not be computed (S9-2): refused before the wallet, same advice as an unknown extension. */
 export const METADATA_HASH: UserError = Object.freeze({ main: 'err.unknownExtension.main', spent: 'nothing', code: 'sign.MetadataHash' });
+export const WALLET_TIMEOUT: UserError = Object.freeze({ main: 'err.walletTimeout.main', second: 'err.walletTimeout.second', spent: 'nothing', code: 'sign.WalletTimeout' });
 /** The wallet handed back its own signed transaction with another era, tip, nonce, fee asset or call: not sent (DECISIONS 260). */
 export const WALLET_CHANGED: UserError = Object.freeze({ main: 'err.walletChanged.main', second: 'err.walletChanged.second', spent: 'nothing', code: 'sign.WalletChanged' });
 
@@ -262,6 +263,7 @@ export function mapFailureCode(code: string): UserError {
   if (code === 'pool.Usurped') return REPLACED;
   if (code === UNKNOWN_EXTENSION.code) return UNKNOWN_EXTENSION;
   if (code === METADATA_HASH.code) return METADATA_HASH;
+  if (code === WALLET_TIMEOUT.code) return WALLET_TIMEOUT;
   if (code === WALLET_CHANGED.code) return WALLET_CHANGED;
   if (code === 'pool.Invalid') return mapPoolRejection('Other');
   const dot = code.indexOf('.');
@@ -280,6 +282,6 @@ export function allErrorCopyKeys(): string[] {
   const add = (u: { main: string; second?: string }): void => { keys.add(u.main); if (u.second) keys.add(u.second); };
   Object.values(DISPATCH_ERROR_TABLE).forEach(add);
   (['Payment', 'BadProof', 'Stale', 'Future', 'ExhaustsResources', 'Other'] as PoolRejection[]).forEach((r) => add(mapPoolRejection(r)));
-  [APPROVAL_INVALID, APPROVAL_ACCOUNT, APPROVAL_PAUSED, APPROVAL_STATUS, WALLET_REJECTED, DROPPED, REMOVED, REPLACED, UNEXPECTED, SEND_UNKNOWN, UNKNOWN_EXTENSION, WALLET_CHANGED].forEach(add);
+  [APPROVAL_INVALID, APPROVAL_ACCOUNT, APPROVAL_PAUSED, APPROVAL_STATUS, WALLET_REJECTED, DROPPED, REMOVED, REPLACED, UNEXPECTED, SEND_UNKNOWN, UNKNOWN_EXTENSION, WALLET_TIMEOUT, WALLET_CHANGED].forEach(add);
   return [...keys].sort();
 }

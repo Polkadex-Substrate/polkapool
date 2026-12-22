@@ -618,6 +618,34 @@ describe('a wallet that hands back its own signed transaction', () => {
   });
 
   // Issue #202: the extension's other signing method, through the signer the library calls and through the passthrough.
+  test.each(['signPayload', 'raw fallback', 'signRaw'])('%s: after one minute a late answer never reaches send', async route => {
+    vi.useFakeTimers();
+    try {
+      const payload = chain.createType('SignerPayload', { ...asked, runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 } });
+      let answer!: () => void;
+      const wait = () => new Promise(resolve => { answer = () => resolve({ id: 1, signature: '0x00' }); });
+      const signer = route === 'signPayload' ? { signPayload: wait } : { signRaw: wait };
+      const sent = vi.fn(), events: TxEvent[] = [];
+      const handle = submit({
+        async signAndSend(_address, options) {
+          const guard = options.signer as { signPayload(p: unknown): Promise<unknown>; signRaw(p: unknown): Promise<unknown> };
+          await (route === 'signRaw' ? guard.signRaw(payload.toRaw()) : guard.signPayload(payload.toPayload()));
+          sent();
+          return () => {};
+        },
+      }, { address: wallet.address, signer }, chain, { feeAsset: null, mortalityBlocks: 64 }, e => events.push(e));
+      await vi.advanceTimersByTimeAsync(59999);
+      expect(events).toEqual([{ type: 'openWallet' }]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(replay(events)).toEqual({ name: 'failed', failure: { code: 'sign.WalletTimeout' } });
+      await handle.done;
+      answer();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent).not.toHaveBeenCalled();
+      expect(events).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
+  });
+
   test.each(['signPayload', 'signRaw'] as const)('a raw-only extension reached through %s: checked again after the library\'s reads, asked only when the check passes', async (via) => {
     const payload = chain.createType('SignerPayload', { ...asked, runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 } });
     const run = async (haltDuringReads: boolean) => {
