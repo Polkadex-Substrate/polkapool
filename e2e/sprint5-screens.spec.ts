@@ -65,6 +65,9 @@ async function shoot(page: Page, n: number, route: string, state: string, widths
       const title = page.getByRole('heading', { level: 1 });
       await expect(title).toHaveCount(1);
       await expect(title).toHaveAccessibleName('Buy PDEX with tUSDT on Sepolia');
+      const receive = page.locator('#swap-receive');
+      await expect(receive).toHaveValue(/^1[.]\d{6}$/);
+      expect(await receive.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Show all six quoted decimals').toBe(true);
       const swap = page.getByRole('heading', { level: 2, name: COPY['nav.swap'], exact: true });
       await expect(swap).toBeFocused();
       await expectUncovered(swap);

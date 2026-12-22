@@ -92,3 +92,30 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     expect(watch.strayRequests).toEqual([]);
   });
 }
+
+for (const [width, scale] of [[320, 1], [390, 1], [320, 2], [1280, 1]] as const) {
+  test(`Swap quote fits before the token at ${width}px and ${scale}x text`, async ({ page, node, wallet, watch }) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (scale === 2) await enlarge(page, scale, false, true);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [entered, computed] of [['pay', 'receive'], ['receive', 'pay']] as const) {
+      const input = page.locator('#swap-' + entered);
+      await input.fill(entered === 'pay' ? '10' : '4');
+      const quote = page.locator('#swap-' + computed);
+      await expect(page.locator('#swap-' + computed + '-tag')).toHaveText(COPY['swap.estimate']);
+      await expect(quote).toHaveValue(/^\d+\.\d{4,6}$/);
+      const size = await quote.evaluate(el => ({ inside: el.clientWidth, text: el.scrollWidth, row: el.parentElement!.clientWidth }));
+      // Numbers wider than a whole row may scroll at enlarged text.
+      expect.soft(size.inside, computed).toBeGreaterThanOrEqual(Math.min(size.text, size.row) - 1);
+      await expect(input).toBeFocused();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.pageErrors).toEqual([]);
+    expect(watch.strayRequests).toEqual([]);
+  });
+}
