@@ -63,6 +63,7 @@ const keys = [
   'move.stepDelivery',
   'move.separate',
   'move.linked',
+  'move.etaIn', 'move.etaOut',
   'move.waitOut',
   'move.waitIn',
   'move.expiryLabel',
