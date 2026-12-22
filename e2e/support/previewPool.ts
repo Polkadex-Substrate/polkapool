@@ -8,6 +8,7 @@ export function previewPool(card: HTMLElement): HTMLElement {
   extra.className = 'details-row';
   const label = document.createElement('summary');
   label.textContent = 'More about fees and risks';
+  label.append(overview.querySelector('summary .chev')!.cloneNode(true));
   const more = document.createElement('dl');
   more.className = 'kv';
   more.append(...Array.from(stats.children).slice(2));
@@ -16,7 +17,7 @@ export function previewPool(card: HTMLElement): HTMLElement {
   full.append(...notice.childNodes);
   const help = document.createElement('a');
   help.className = 'link';
-  help.href = '#/help';
+  help.href = '#/help?topic=pool-shares';
   help.textContent = 'Learn more';
   notice.append('If prices change, you may get back less than you put in. ', help);
   extra.append(label, full, more);
