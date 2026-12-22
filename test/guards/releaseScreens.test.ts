@@ -10,7 +10,7 @@ const workflow = '.github/workflows/inventory-98.yml';
 const script = 'scripts/ci/release-screens.mjs';
 const list = 'scripts/ci/release-screens.json';
 const sha = '1234abcd'.repeat(5);
-const live = ['4/7', '4/8', '4/10', '4/29', '5/11', '5/15'];
+const live = ['4/7', '4/8', '4/10', '4/29', '5/15'];
 
 test('the release screen workflow captures its own revision and retains only the reviewed output directory', () => {
   const w = readWorkflow(workflow);
@@ -32,6 +32,13 @@ test('the release screen workflow captures its own revision and retains only the
   expect(readFileSync(workflow, 'utf8')).not.toMatch(/\bref:|secrets\.|github\.token|continue-on-error/);
 });
 
+test('screen 11 requires the Move review opened by Enter and focus after Back', () => {
+  const { sprint5 } = JSON.parse(readFileSync(list, 'utf8')) as { sprint5: string[] };
+  expect(sprint5.filter(name => name.startsWith('11-')).sort()).toEqual([
+    '11-across-review-back', '11-across-review-by-enter',
+  ]);
+});
+
 test('screen 14 requires all four staged reference states at both widths, viewport and full page', () => {
   const { sprint5 } = JSON.parse(readFileSync(list, 'utf8')) as { sprint5: string[] };
   expect(sprint5.filter(name => name.startsWith('14-')).sort()).toEqual([
@@ -49,7 +56,7 @@ const fixture = (kind: string) => {
     const names: string[] = [...details];
     for (const stem of sprint4) names.push(stem + '.png', stem + '-phone.png');
     for (const stem of sprint5) for (const width of [320, 1280]) names.push(stem + '-' + width + '.png', stem + '-' + width + '-full.png');
-    expect(new Set(names).size).toBe(214);
+    expect(new Set(names).size).toBe(222);
     if (kind === 'wrong pair' || kind === 'wrong quartet') {
       const from = kind === 'wrong pair' ? '17-pool-arrived-from-nav-1' : '21-withdrawal-keyboard-tracker';
       names.forEach((file, i) => { names[i] = file.replace(from, '999-other'); });
@@ -69,18 +76,18 @@ const fixture = (kind: string) => {
       return { file: 'sprint' + sprint + '-screens.spec.ts', title: (!i && kind === 'wrong skip' ? '99' : n) + ' across: staged',
         tests: [{ results: [{ status: 'skipped' }] }] };
     });
-    const passed = Array.from({ length: 46 }, (_, i) => ({
+    const passed = Array.from({ length: 47 }, (_, i) => ({
       tests: [{ results: [{ status: !i && kind === 'contradiction' ? 'failed' : 'passed' }] }],
     }));
-    const stats = { expected: kind === 'partial' ? 45 : 46, unexpected: kind === 'failed' ? 1 : 0, skipped: 6, flaky: 0 };
+    const stats = { expected: kind === 'partial' ? 46 : 47, unexpected: kind === 'failed' ? 1 : 0, skipped: 5, flaky: 0 };
     writeFileSync(join(cwd, 'screen-results.json'), JSON.stringify({ stats, suites: [{ specs: passed, suites: [{ specs: pending }] }] }));
     const r = spawnSync(process.execPath, [resolve(script)], { cwd, encoding: 'utf8', env: { GITHUB_SHA: kind === 'no commit' ? '' : sha } });
     const index = () => JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
     if (kind === 'complete') {
       expect(r.status, r.stderr).toBe(0);
-      expect(index()).toMatchObject({ commit: sha, passed: 46 });
+      expect(index()).toMatchObject({ commit: sha, passed: 47 });
       expect(index().pending.map((x: { id: string }) => x.id).sort()).toEqual([...live].sort());
-      expect(index().images).toHaveLength(214);
+      expect(index().images).toHaveLength(222);
       expect(index().images[0].sha256).toMatch(/^[0-9a-f]{64}$/);
     } else {
       expect(r.status).toBe(1);
