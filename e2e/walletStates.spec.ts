@@ -51,6 +51,7 @@ for (const width of [320, 1280]) {
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
+    await expect(page.locator('.swap-form .btn-cta')).toHaveText(COPY['nav.swap']);
     const menu = page.locator('.wallet-panel');
     await expect(menu.getByText(/browser toolbar/)).toBeVisible();
     const refresh = menu.getByRole('button', { name: 'Refresh page' });
