@@ -171,11 +171,14 @@ test('a clipboard that refuses leaves no false "copied" message', async () => {
   expect(screen.queryByText(t('wallet.copied'))).toBeNull();
 });
 
-test('a computer with no wallet still gets the install advice', async () => {
+test('desktop leads with the toolbar and reserves refresh for a new install', async () => {
   const user = userEvent.setup();
   mount({});
   await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
-  expect(screen.getByText(t('wallet.get'))).toBeTruthy();
+  expect(screen.getByText('Open your wallet from the browser toolbar and allow this site.')).toBeTruthy();
+  expect(screen.getByText(/polkadot.js, SubWallet or Talisman/)).toBeTruthy();
+  expect(screen.getByText('Just installed it?')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Refresh page' }).classList.contains('link-button')).toBe(true);
 });
 
 test('the accounts are a listbox: focus lands on the connected account when the menu opens, arrows move between accounts', async () => {
@@ -249,4 +252,35 @@ test('the picker uses the configured test network label for its restriction (#17
   mount({ injectedWeb3: { talisman: ext([{ address: A, genesisHash: TESTNET.genesisHash }]) } }, memory(), MAINNET);
   const group = await connectGroup(user, 'Talisman');
   expect(group.textContent).toContain('one account set to Polkadex staging');
+});
+
+test.each([
+  ['polkadot-js', 'polkadot.js', 'focus'],
+  ['subwallet-js', 'SubWallet', 'visibilitychange'],
+  ['talisman', 'Talisman', 'focus'],
+])('returning from %s reveals the wallet without requesting access', async (key, name, event) => {
+  const user = userEvent.setup();
+  const win = { injectedWeb3: {} };
+  mount(win);
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
+  const enable = vi.fn(ext([]).enable);
+  Object.assign(win.injectedWeb3, { [key]: { enable } });
+  act(() => { (event === 'focus' ? window : document).dispatchEvent(new Event(event)); });
+  expect(screen.queryByText(t('wallet.none'))).toBeNull();
+  expect(screen.getByRole('button', { name: t('wallet.connectWith', { name }) })).toBeTruthy();
+  expect(enable).not.toHaveBeenCalled();
+});
+
+test('opening the picker checks again and dismissal ends passive discovery', async () => {
+  const user = userEvent.setup();
+  const win = { injectedWeb3: {} };
+  const { wallet } = mount(win);
+  const open = screen.getByRole('button', { name: t('wallet.connectWallet') });
+  await user.click(open);
+  await user.keyboard('{Escape}');
+  Object.assign(win.injectedWeb3, { talisman: ext([]) });
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(wallet.getSnapshot().extensions).toEqual([]);
+  await user.click(open);
+  expect(wallet.getSnapshot().extensions).toEqual(['talisman']);
 });
