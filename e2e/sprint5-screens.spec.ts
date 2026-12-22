@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
 import { activityKey } from '../src/core/activity/activity.ts';
-import { movesKey } from '../src/features/bridge/shared.ts';
+import { TYPEAHEAD_ACCOUNTS } from './support/walletTypeaheadAccounts.ts';
+import { shortAddress } from '../src/features/swap/format.ts';
+import { journeyKey, movesKey } from '../src/features/bridge/shared.ts';
 import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
@@ -42,7 +44,7 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
     await page.setViewportSize({ width, height: 800 });
     // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
     const activityFocus = state === 'show-more-row-51' || state === 'dismiss-keep' || state === 'remove-next-row';
-    const center = activityFocus || state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
+    const center = n === 14 || activityFocus || state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
     await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
     if (activityFocus) {
       const target = state === 'dismiss-keep'
@@ -57,6 +59,14 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
       });
       expect(clearance, `${state} at ${width} must show the entire focus ring`).toBeGreaterThanOrEqual(0);
       await expectUncovered(target);
+    }
+    if (n === 14) {
+      const field = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
+      const focus = state === 'other-account' ? page.getByRole('button', { name: COPY['move.back'], exact: true }) : field;
+      await expect(focus).toBeFocused();
+      await expectUncovered(focus);
+      if (state === 'other-account') await expectUncovered(field);
+      if (state !== 'other-account') await expectUncovered(page.getByRole('button', { name: state === 'checking' ? COPY['move.check.action'] : COPY['move.recover'], exact: true }));
     }
     if (state === 'copied') await expectUncovered(page.getByText(COPY['activity.copied'], { exact: true }));
     if (state === 'keyboard-tracker') await expectUncovered(page.locator('.tracker-title:focus-visible'));
@@ -225,7 +235,70 @@ test('13 status: the page left open for a day, a status file has no expiry', asy
   await expect(nav(page, COPY['nav.help'])).toBeFocused();
   await shoot(page, 13, 'status', 'a-day-later');
 });
-test('14 staged route: the reference field in its four states', async () => { test.fixme(true, 'needs a saved staged swap checkpoint from another account; capture on the testnet build'); });
+test.describe('staged swap recovery', () => {
+  test.use({ chainFixture: withMoves });
+  test('14 staged route: the reference field in its four states', async ({ page, chain, node, wallet, watch }) => {
+    const [owner, other] = TYPEAHEAD_ACCOUNTS;
+    const placed = node.placeForeign(owner!.address);
+    const journey = { network: NET.genesisHash,
+      checkpoint: { id: 'recovery1', account: owner!.address, from: 'PDEX', to: 'USDT', callHex: placed.callHex, hash: null, firstBlock: placed.block },
+      form: { direction: 'out', asset: 'USDT', text: '1', recipient: '' } };
+    const key = journeyKey(NET.id);
+    await page.addInitScript(({ key, journey }) => localStorage.setItem(key, JSON.stringify(journey)), { key, journey });
+
+    // Hold the lookup until both widths have captured the busy state. Other RPC reads continue.
+    let hold = false;
+    const resume: (() => void)[] = [];
+    chain.attach = send => {
+      const socket = node.connect(send);
+      return { close: socket.close, message(text) {
+        if (hold && JSON.parse(text).method === 'chain_getBlock') resume.push(() => socket.message(text));
+        else socket.message(text);
+      } };
+    };
+
+    await showWalletTypeahead(page);
+    await page.keyboard.press('Enter');
+    const account = (address: string) => page.getByRole('banner').getByRole('button', { name: shortAddress(address) });
+    await expect(account(other!.address)).toBeVisible();
+    await press(page, page.getByRole('button', { name: COPY['move.across'] }));
+    const field = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
+    const back = page.getByRole('button', { name: COPY['move.back'], exact: true });
+    await expect(field).toBeDisabled();
+    await expect(page.getByText(t('move.recovery.otherAccount', { address: shortAddress(owner!.address) }))).toBeVisible();
+    await back.focus();
+    await shoot(page, 14, 'staged', 'other-account');
+
+    await press(page, account(other!.address));
+    await press(page, page.getByRole('option', { name: /^Alice/ }));
+    await expect(account(owner!.address)).toBeVisible();
+    await expect(field).toBeEnabled();
+    await field.focus();
+    await page.keyboard.type('0x123');
+    await page.keyboard.press('Enter');
+    await expect(field).toHaveAccessibleDescription(COPY['move.invalidReference']);
+    await shoot(page, 14, 'staged', 'invalid');
+
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('0x' + 'ab'.repeat(32));
+    hold = true;
+    await page.keyboard.press('Enter');
+    await expect.poll(() => resume.length).toBeGreaterThan(0);
+    await expect(field).toHaveAttribute('readonly', '');
+    await expect(page.getByRole('button', { name: COPY['move.check.action'] })).toBeDisabled();
+    await shoot(page, 14, 'staged', 'checking');
+    hold = false;
+    for (const send of resume) send();
+    await expect(field).toHaveAccessibleDescription(COPY['move.referenceNotFound']);
+    await expect(field).toBeEditable();
+    await shoot(page, 14, 'staged', 'not-found');
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBeNull();
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
+});
 test('15 staged buy route with the swap card: heading outline', async () => { test.fixme(true, 'needs a live move route; the unit test counts one h1 under a staged route'); });
 
 test('16 swap: empty form has one disabled Swap button and a secondary wallet action', async ({ page }) => {
