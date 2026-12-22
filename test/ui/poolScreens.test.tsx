@@ -149,7 +149,7 @@ describe('Pool screen', () => {
     expect(main.getByText(COPY['pool.position.connect']).closest('.pool-overview')).toBeTruthy();
     expect(main.getByText(COPY['quote.singleSource.main']).closest('.pool-overview')).toBeTruthy();
     expect(main.getByText(COPY['pool.risk.title']).closest('details')).toBeTruthy();
-    expect(main.getByRole('link', { name: 'Learn more' }).getAttribute('href')).toBe('#/help?topic=pool-shares');
+    expect(main.getByRole('link', { name: 'Learn more' }).getAttribute('href')).toBe('/help?topic=pool-shares');
     expect(main.getByText(COPY['pool.totalShares']).closest('details')!.open).toBe(false);
     await user.type(field, '0');
     expect(main.queryByRole('button', { name: COPY['wallet.connectWallet'] })).toBeNull();
