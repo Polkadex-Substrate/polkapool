@@ -7,6 +7,8 @@ export function previewMove(card: HTMLElement, incoming: boolean): HTMLElement {
     details.className = 'move-wide';
     const summary = document.createElement('summary');
     summary.textContent = title;
+    summary.style.minHeight = '44px';
+    summary.style.paddingBlock = '10px';
     details.append(summary);
     return details;
   };
@@ -29,6 +31,10 @@ export function previewMove(card: HTMLElement, incoming: boolean): HTMLElement {
   const time = costs.querySelectorAll('p')[1]!;
   const more = disclosure('Details');
   more.append(...preview.querySelectorAll(':scope > p, :scope > ol'), ...costs.children);
+  const linked = preview.querySelector('.token-panel + p.move-wide.note')!;
+  more.prepend(linked);
+  const optionalSwap = preview.querySelector('label.check');
+  if (optionalSwap) more.append(optionalSwap);
   const prompt = preview.querySelector('form > p.small:not(.center)');
   if (prompt) more.append(prompt);
   const total = document.createElement('strong');
