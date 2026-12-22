@@ -6,8 +6,8 @@
 
 import type { SwapAsset } from '../core/swap/preflight.ts';
 
-import pdex from './tokens/pdex.svg?no-inline';
-import usdt from './tokens/usdt.svg?no-inline';
+const pdex = new URL('./tokens/pdex.svg?no-inline', import.meta.url).href;
+const usdt = new URL('./tokens/usdt.svg?no-inline', import.meta.url).href;
 
 type P = { className?: string };
 
