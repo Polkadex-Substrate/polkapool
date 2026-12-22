@@ -462,9 +462,15 @@ export class MoveController {
     const latest = (id: string): MoveRecord => history.find((v) => v.id === id)!;
     this.update({ history, record: activate ? latest(r.id) : current && latest(current.id), historySaved, saved: historySaved && this.s.journeySaved });
   }
-  private mergeHistory(history: MoveRecord[], stored: MoveRecord[], justRecorded?: string): MoveRecord[] {
+  private mergeHistory(history: MoveRecord[], stored: MoveRecord[], justRecorded?: string, refresh = false): MoveRecord[] {
     const theirs = new Map(stored.map((v) => [v.id, v] as const));
-    const merged = history.map((m) => { const s = theirs.get(m.id); return s && (s.swapCompleted || STAGE[s.state] > STAGE[m.state]) ? s : m; });
+    const merged = history.map(m => {
+      const s = theirs.get(m.id);
+      if (!s) return m;
+      // A replacement can change the hash without advancing the stage.
+      if (refresh && this.s.historySaved && s.state === m.state && !m.swapCompleted) return s;
+      return s.swapCompleted || STAGE[s.state] > STAGE[m.state] ? s : m;
+    });
     // The stored order is the tracking order, newest first (review S2 M1, DECISIONS 207):
     // a row only the other tab has goes in just before the next row of its stored order this tab
     // also has, so a tab that has not seen a newer move never pushes it down.
@@ -485,10 +491,11 @@ export class MoveController {
     let stored: MoveRecord[];
     try { stored = readStoredMoves(this.d.storage, this.d.net).records; }
     catch { return; }
-    const before = this.s.history, history = this.mergeHistory(before, stored);
-    if (history.length === before.length && history.every((row, i) => row === before[i])) return;
-    const added = history.filter(row => !before.some(old => old.id === row.id));
-    this.update({ history, unchecked: [...this.s.unchecked, ...unread(added, this.d.net)] });
+    const before = this.s.history, history = this.mergeHistory(before, stored, undefined, true);
+    if (encodeMoves(history) === encodeMoves(before)) return;
+    const checked = new Map(before.filter(row => !this.s.unchecked.includes(row.id)).map(row => [row.id, row.hash]));
+    const pending = history.filter(row => checked.get(row.id) !== row.hash);
+    this.update({ history, unchecked: unread(pending, this.d.net) });
   }
 
   exportHistory(): string {
