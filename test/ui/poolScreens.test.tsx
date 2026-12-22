@@ -71,6 +71,7 @@ describe('Pool screen', () => {
     expect(await screen.findByText(t('pool.shareTiny'))).toBeTruthy();
     const check = (name: string, description: string) => {
       const button = screen.getByRole('button', { name, description });
+      expect(document.querySelector('#pool-issue .sr-only')?.textContent).toBe(description);
       expect((button as HTMLButtonElement).disabled).toBe(true);
       expect(fireEvent.submit(document.querySelector('form')!)).toBe(false);
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -266,11 +267,11 @@ describe('Pool screen', () => {
     await act(async () => { m.f.emitHead(10); await flush(); });
     await user.type(await screen.findByLabelText(/You add tUSDT/), '10');
     const estimate = () => document.querySelector('form .pool-line')?.textContent;
-    expect(estimate()).toBe('You get about 23,622,779,938 pool shares. Those shares would be about 2.44% of the pool.');
+    expect(estimate()).toBe('You get about 23,622,779,938 pool shares. That is about 2.44% of the pool.');
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: COPY['wallet.connectWallet'] }));
     await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
     await settle();
-    expect(estimate()).toBe('You get about 23,622,779,938 pool shares. You would then hold about 3.41% of the pool.');
+    expect(estimate()).toBe('You get about 23,622,779,938 pool shares. You would hold about 3.41% of the pool.');
     expect(screen.getByRole('region', { name: 'What you hold' }).textContent).toContain('This is what your shares are worth at the pool price now. Some funds must stay in the pool.');
     await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));
     expect(await within(await screen.findByRole('dialog')).findByText('about 3.41% of the pool')).toBeTruthy();
@@ -280,7 +281,7 @@ describe('Pool screen', () => {
     const { user } = await start();
     await user.type(screen.getByLabelText(/You add tUSDT/), '0.01');
     await settle();
-    expect(document.querySelector('form .pool-line')?.textContent).toContain('You would then hold less than 0.01% of the pool.');
+    expect(document.querySelector('form .pool-line')?.textContent).toContain('You would hold less than 0.01% of the pool.');
     await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));
     expect(await within(await screen.findByRole('dialog')).findByText('less than 0.01% of the pool')).toBeTruthy();
   });
@@ -293,7 +294,7 @@ describe('Pool screen', () => {
     await settle();
     expect((screen.getByLabelText(/You add PDEX/) as HTMLInputElement).value).toBe('55.804711');
     expect(screen.getByText(COPY['pool.add.linked'])).toBeTruthy();
-    expect(document.querySelector('form .pool-line')?.textContent).toBe('You get about 23,622,779,938 pool shares. You would then hold about 2.44% of the pool.');
+    expect(document.querySelector('form .pool-line')?.textContent).toBe('You get about 23,622,779,938 pool shares. You would hold about 2.44% of the pool.');
     expect(screen.getByText(COPY['quote.singleSource.main'])).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));

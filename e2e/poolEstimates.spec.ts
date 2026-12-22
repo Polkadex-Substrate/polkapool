@@ -10,7 +10,7 @@ import { expectUncovered } from './support/screenVisibility.ts';
 
 test.use({ blockTimeMs: 0 });
 
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+for (const [width, scale] of [[1280, 1], [390, 1], [320, 1], [320, 2]] as const) {
   test(`Pool estimates at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     let requests = 0;
     wallet.signPayload = () => { requests++; throw new Error('Unexpected wallet request'); };
@@ -29,10 +29,10 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     const count = sharesOf(10n * PDEX_UNIT * node.lpSupply() / node.reserves()![0]);
     const line = page.locator('form .pool-line').filter({ hasText: count });
     await page.locator('#pool-add-PDEX').fill('10');
-    await expect.soft(line).toHaveText(`You get about ${count} pool shares. Those shares would be less than 0.01% of the pool.`);
+    await expect.soft(line).toHaveText(`You get about ${count} pool shares. That is less than 0.01% of the pool.`);
     await capture('estimate', line);
     await connectWallet(page, wallet);
-    await expect.soft(line).toHaveText(`You get about ${count} pool shares. You would then hold about 1% of the pool.`);
+    await expect.soft(line).toHaveText(`You get about ${count} pool shares. You would hold about 1% of the pool.`);
     await capture('holding', line);
     const digits = page.locator('.pool-position .review-number, form .pool-line .review-number');
     await expect.soft(digits).toHaveText([sharesOf(node.account(wallet.publicKey).lp), '19,999.999999', '9,999.999999', count]);
@@ -42,7 +42,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await capture('value', page.locator('.pool-position .dd-note'));
     node.tick({ publicKey: wallet.publicKey, shares: 0n });
     await expect(page.getByText(COPY['pool.position.none'])).toBeVisible();
-    await expect.soft(line).toHaveText(`You get about ${count} pool shares. You would then hold less than 0.01% of the pool.`);
+    await expect.soft(line).toHaveText(`You get about ${count} pool shares. You would hold less than 0.01% of the pool.`);
     await capture('tiny', line);
     await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'], exact: true }).click();
     const sheet = page.getByRole('dialog', { name: COPY['pool.review.addTitle'] });
