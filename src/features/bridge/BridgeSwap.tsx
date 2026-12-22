@@ -34,9 +34,26 @@ export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProp
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 
+function RecipientChoice({ value, clear, children }: { value: string; clear: () => void; children: ReactNode }) {
+  const [editing, setEditing] = useState(false);
+  const expanded = editing || Boolean(value);
+  const id = useId();
+  return <div className="move-wide recipient-choice">
+    <button className="btn btn-ghost" type="button" aria-expanded={expanded} aria-controls={id}
+      onClick={() => {
+        if (value) clear();
+        setEditing(!expanded);
+      }}>
+      {t('move.otherAddress')} <ChevronIcon className="chev" />
+    </button>
+    <div hidden={!expanded} id={id}>{children}</div>
+  </div>;
+}
+
 // A transfer has no quote until review. Only a staged swap has a separate
 // local review. The one-approval sale has a single network fee and a minimum.
-function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked }: {
+function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked, empty, children }: {
+  empty: boolean; children: ReactNode;
   svc: AppServicesValue; incoming: boolean; asset: AssetKey; spend: AssetKey; staged: boolean; sale: boolean; unchecked: boolean;
 }) {
   const { net } = svc;
@@ -46,28 +63,35 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked }: {
     <dt>{t('move.feeUnit', { fee: label, unit })}</dt><dd>{t('value.unknown')}</dd>
   </div>;
   return <div className="move-wide quote-summary">
-    {!unchecked && <>
-      {staged && <>
-        <h2>{t('move.stepSwap')}</h2>
-        <dl className="kv quote-essentials">
-          {fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
-          {fee(t('swap.networkFeeLabel'), native)}
-        </dl>
-        <h2>{t('move.reviewTitle')}</h2>
-      </>}
-      <dl className="kv quote-essentials">
-        {sale && fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
-        {fee(t('move.tokenFee'), symbolOf(net, asset))}
-        {fee(t('move.deliveryFee'), native)}
-        {fee(t('wallet.gas'), native)}
-      </dl>
-      <p className="muted small">{t(sale ? 'move.checkSale' : staged ? 'move.checkAfterSwap' : 'move.checkReceipt')}</p>
-    </>}
+    <div className="row"><strong>{t('move.totalFees')}</strong>
+      <span>{t(unchecked ? 'value.unknown' : empty ? 'move.enterAmount' : 'move.feesAtReview')}</span>
+    </div>
     <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
-    {bridge.timeoutSeconds === 0 ? <p className="note note-warn">{t('move.expiryNoteNone')}</p> : <>
-      <p>{t('move.expiryLabel')} {windowText(bridge.timeoutSeconds)}</p>
-      <p className="note">{t('move.expiryNote')}</p>
-    </>}
+    <details className="details-row move-details">
+      <summary>{t('move.more')} <ChevronIcon className="chev" /></summary>
+      {!unchecked && <>
+        {staged && <>
+          <h2>{t('move.stepSwap')}</h2>
+          <dl className="kv quote-essentials">
+            {fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
+            {fee(t('swap.networkFeeLabel'), native)}
+          </dl>
+          <h2>{t('move.reviewTitle')}</h2>
+        </>}
+        <dl className="kv quote-essentials">
+          {sale && fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
+          {fee(t('move.tokenFee'), symbolOf(net, asset))}
+          {fee(t('move.deliveryFee'), native)}
+          {fee(t('wallet.gas'), native)}
+        </dl>
+        <p className="muted small">{t(sale ? 'move.checkSale' : staged ? 'move.checkAfterSwap' : 'move.checkReceipt')}</p>
+      </>}
+      {bridge.timeoutSeconds === 0 ? <p className="note note-warn">{t('move.expiryNoteNone')}</p> : <>
+        <p>{t('move.expiryLabel')} {windowText(bridge.timeoutSeconds)}</p>
+        <p className="note">{t('move.expiryNote')}</p>
+      </>}
+      {children}
+    </details>
   </div>;
 }
 
@@ -220,7 +244,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const store = useMemo(() => new EvmWalletStore({ win: () => factories.win as unknown as EvmWindowLike | null, makeEvent: factories.makeEvent ?? browserEvent }), [factories]);
   useEffect(() => { store.start(); return () => store.stop(); }, [store]);
   const evmWallets = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<false | 'primary' | 'wallet'>(false);
   const phone = detectEnvironment(factories.win as unknown as EnvWindowLike | null).mobile;
   const evmName = (w: EvmWallet) => w.name || t('move.browserWallet');
   const pickerCheck = useRef<(() => boolean) | undefined>(undefined);
@@ -257,7 +281,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       discoveryTimer.current = null;
       if (current && !current()) return;
       const list = store.getSnapshot();
-      if (list.length > 1) { setPicking(true); return; }
+      if (list.length > 1) { setPicking(trigger === primary.current ? 'primary' : 'wallet'); return; }
       connectWith(list[0] ?? null);
     }, 0);
   };
@@ -311,10 +335,32 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
     {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
   </>;
-  return <>
-    <section className="card move-card" aria-labelledby="move-title">
-      <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title', routeNames)}</h1>
-      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro')}</p>
+  const compact = !route && stage === 'move' && !pending && !s.review;
+  const linked = <p id={linkedId} className="move-wide note">{t('move.linked')}</p>;
+  const chainPrompt = s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>;
+  const polkadexWallet = <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>;
+  // Keep keyboard travel adjacent to whichever control opened the list.
+  const picker = picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {
+      if (!e.nativeEvent.isComposing && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissPicker(); }
+    }}>
+      <p className="small">{t('move.chooseEthereum')}</p>
+      <Listbox label={t('move.chooseEthereum')} className="evm-picker">{evmWallets.map((w) => <li key={w.id} role="presentation">
+        <button type="button" role="option" aria-selected={false} className="option" onClick={() => connectWith(w)}>
+          {w.icon ? <img className="evm-icon" src={w.icon} alt="" /> : <span className="evm-icon" aria-hidden="true" />}<span>{evmName(w)}</span>
+        </button></li>)}</Listbox>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={dismissPicker}>{t('wallet.close')}</button>
+    </div>;
+  const ethereumWallet = <>
+    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} aria-expanded={picking === 'wallet'} aria-controls={picking === 'wallet' ? pickerId : undefined} onClick={e => connectEvm(e.currentTarget)}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
+    {picking === 'wallet' && picker}
+    {s.evmAccount && <button type="button" className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
+  </>;
+  const recipient = s.form.direction === 'in' ? !s.account && <>
+    <p className="small muted">{t('move.pasteHint')}</p>
+    <label>{t('move.pasteRecipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder="es" value={s.pastedRecipient} onChange={(e) => c.setPastedRecipient(e.target.value)} /></label>
+  </> : <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>;
+  const guidance = <>
+      <p className="muted move-intro">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro')}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
         {routeLegs({ route, oneApproval: sellMode, move: routeMove,
           swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: journeyTx?.record.id ?? null, txState: journeyTx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
@@ -328,6 +374,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {stage === 'localIn' && <li>{t('move.stepSwap')}</li>}
       </ol>}
       <p className="note">{t(sellMode ? 'move.sell.note' : 'move.separate', { token: routeNames.remote })}</p>
+  </>;
+  return <>
+    <section className="card move-card" aria-labelledby="move-title">
+      <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title', routeNames)}</h1>
+      {!compact && guidance}
       {stage === 'move' && <>
         <form noValidate onSubmit={(e) => {
           e.preventDefault();
@@ -358,6 +409,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {!outOpen && t('move.closed', { direction: t('move.out', names) })}
             </p>}
             <div className="token-panel">
+              <div className="move-wallets">{incoming ? ethereumWallet : polkadexWallet}</div>
               <label>{t('move.from', { network: incoming ? chain : names.network })}
                 <select className="input" aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
                   const from = e.target.value as AssetKey;
@@ -367,13 +419,14 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {amount}
             </div>
             <div className="token-panel">
+              <div className="move-wallets">{incoming ? polkadexWallet : ethereumWallet}</div>
               <label>{t('move.to', { network: incoming ? names.network : chain })}
                 <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
                   onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
               </label>
               <label>{t('move.receiveAmount')}<output className="muted">{t('value.unknown')}</output></label>
             </div>
-            <p id={linkedId} className="move-wide note">{t('move.linked')}</p>
+            {!compact && linked}
             {!incoming && <>
               <label className="check"><input type="checkbox" checked={swapFirst} disabled={!outOpen || (!swapOpen && !swapFirst)}
                 aria-describedby={swapOpen ? undefined : swapId} onChange={(e) => choose(direction, asset, e.target.checked)} />
@@ -382,36 +435,27 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             </>}
           </>}
           {route && amount}
-          {s.form.direction === 'in' && !s.account && <>
-            <p className="small muted">{t('move.pasteHint')}</p>
-            <label>{t('move.pasteRecipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder="es" value={s.pastedRecipient} onChange={(e) => c.setPastedRecipient(e.target.value)} /></label>
-          </>}
-          {s.form.direction === 'out' && <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
+          {route ? recipient : recipient && <RecipientChoice key={direction}
+            value={incoming ? s.pastedRecipient : s.form.recipient}
+            clear={() => incoming ? c.setPastedRecipient('') : c.setForm({ recipient: '' })}>
+            {recipient}
+          </RecipientChoice>}
           {!route && !pending && !s.review && <MoveCosts svc={svc} incoming={incoming} asset={asset} spend={spend}
-            staged={mixed && !sellMode} sale={sellMode} unchecked={s.error === 'move.routeUnchecked'} />}
+            staged={mixed && !sellMode} sale={sellMode} unchecked={s.error === 'move.routeUnchecked'} empty={!s.form.text.trim()}>
+            {linked}
+            {guidance}
+            {chainPrompt}
+          </MoveCosts>}
         </fieldset>
-        <div className="move-wallets">
-          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
-          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} aria-expanded={picking} aria-controls={picking ? pickerId : undefined} onClick={e => connectEvm(e.currentTarget)}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
-          {s.evmAccount && <button type="button" className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
-        </div>
-        {picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {
-          if (!e.nativeEvent.isComposing && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissPicker(); }
-        }}>
-          <p className="small">{t('move.chooseEthereum')}</p>
-          <Listbox label={t('move.chooseEthereum')} className="evm-picker">{evmWallets.map((w) => <li key={w.id} role="presentation">
-            <button type="button" role="option" aria-selected={false} className="option" onClick={() => connectWith(w)}>
-              {w.icon ? <img className="evm-icon" src={w.icon} alt="" /> : <span className="evm-icon" aria-hidden="true" />}<span>{evmName(w)}</span>
-            </button></li>)}</Listbox>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={dismissPicker}>{t('wallet.close')}</button>
-        </div>}
-        {s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>}
+        {route && <div className="move-wallets">{polkadexWallet}{ethereumWallet}</div>}
+        {!compact && chainPrompt}
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
+        {picking === 'primary' && picker}
         {!pending && <button type="submit" className={canContinueSwap && !continuationPaused && r.recipient === s.account ? 'btn btn-secondary' : 'btn btn-cta'} disabled={blocked || needsAmount || s.busy || checking || !svc.approvalsAllowed}
-          ref={primary} aria-expanded={walletAction && !needLocal ? picking : undefined}
-          aria-controls={walletAction && !needLocal && picking ? pickerId : undefined}
+          ref={primary} aria-expanded={walletAction && !needLocal ? picking === 'primary' : undefined}
+          aria-controls={walletAction && !needLocal && picking === 'primary' ? pickerId : undefined}
           aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>
           {t(s.walletPending ? 'move.walletWait'
             : s.busy || checking ? 'move.checking'
