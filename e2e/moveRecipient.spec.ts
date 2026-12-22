@@ -63,7 +63,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     const recipient = '0x' + '12'.repeat(20);
     await page.getByRole('button', { name: 'Send to another address' }).click();
     await page.getByLabel(t('move.recipient', { chain: 'Sepolia' })).fill(recipient);
-    const minimum = page.getByLabel('You get at least (estimate)', { exact: true });
+    const minimum = page.getByRole('status', { name: 'You get at least (estimate)', exact: true });
     await expect(minimum).toHaveText('2 tUSDT');
     const costs = page.locator('.move-card .quote-summary > .row');
     await expect(costs).toContainText('1 tUSDT + 0.01848 PDEX');
