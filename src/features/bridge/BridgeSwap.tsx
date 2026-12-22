@@ -82,9 +82,12 @@ function estimateText(r: MoveReview, net: AppServicesValue['net']) {
   const token = toDecimalString(r.tokenFee, incoming ? r.route.evmDecimals : r.route.localDecimals);
   const gas = bridgeBudget(r.amount, r.tokenFee, 0n, r.networkFee, false).native;
   const permission = !!r.evm?.approval;
+  const reset = permission && r.evm!.allowance > 0n;
   const total = permission ? gas : gas + r.deliveryFee + (same ? r.tokenFee : 0n);
   const prefix = !permission && !same && r.tokenFee ? token + ' ' + symbol + ' + ' : '';
   return {
+    label: t(reset ? 'move.estimateReset' : permission ? 'move.estimatePermission' : 'move.estimateFees'),
+    note: reset ? t('move.estimateNew') : permission ? t('move.estimateAfter') : null,
     minimum: toDecimalString(r.received, incoming ? r.route.localDecimals : r.route.evmDecimals) + ' ' + symbol,
     total: prefix + native(total) + ' ' + currency.symbol, permission,
     token, delivery: native(r.deliveryFee), gas: native(gas),
@@ -104,7 +107,7 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked, empty
   </div>;
   return <div className="move-wide quote-summary">
     <div className="row">
-      <strong>{t(estimate ? estimate.permission ? 'move.estimatePermission' : 'move.estimateFees' : 'move.totalFees')}</strong>
+      <strong>{estimate?.label ?? t('move.totalFees')}</strong>
       <span>{estimate ? estimate.total : t(unchecked || reason ? 'value.unknown' : empty ? 'move.enterAmount' : 'move.feesAtReview')}</span>
     </div>
     {reason && <p className="muted small">{reason}</p>}
@@ -362,7 +365,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const estimate = quote ? estimateText(quote, svc.net) : undefined;
   const reason = !direct ? null : walletAction ? t('move.estimateWallet')
     : quote === undefined ? t('move.estimateWait') : !quote ? t('move.estimateFailed')
-    : estimate?.permission ? t('move.estimateAfter') : null;
+    : estimate!.note;
   const openWallet = async () => {
     const request = ++lookup.current;
     const valid = c.directWalletCheck();

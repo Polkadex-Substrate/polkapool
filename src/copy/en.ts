@@ -106,6 +106,8 @@ export const COPY = Object.freeze({
   'move.estimateMinimum': 'You get at least (estimate)',
   'move.estimateFees': 'Fees to pay (estimate)',
   'move.estimatePermission': 'Fee to let the app spend (estimate)',
+  'move.estimateReset': 'Fee to clear the old limit (estimate)',
+  'move.estimateNew': 'Set the old limit to zero first. Then check the new fee.',
   'move.estimateAfter': 'We can check the move fee once you approve.',
   'move.estimateFailed': 'We could not read the quote.',
   'move.estimateWait': 'We are checking the fees.',
