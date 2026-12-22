@@ -186,7 +186,7 @@ test('Nova testnet warning is visible before Swap review and scoped to that wall
   const read = vi.spyOn(wallet, 'getSnapshot').mockReturnValue(nova);
   const page = () => <MemoryRouter><SwapPage /></MemoryRouter>;
   const view = render(page());
-  const warning = /Nova can.t sign on this test network/;
+  const warning = /Nova can.t approve on this test network/;
   expect(screen.getByText(warning).closest('form')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
   read.mockReturnValue({ ...nova, selected: snapshot.selected });
