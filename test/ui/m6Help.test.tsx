@@ -130,5 +130,5 @@ test('Move links to the focused Help answer without a reopening promise', () => 
   const summary = screen.getByText('Why is a move on hold?');
   expect(document.activeElement).toBe(summary);
   expect([...document.querySelectorAll('details[open]')]).toEqual([summary.closest('details')]);
-  expect(summary.closest('details')!.textContent).toContain('Check Status');
+  expect(summary.closest('details')!.textContent).toContain('Try again when the way is open and you can approve.');
 });

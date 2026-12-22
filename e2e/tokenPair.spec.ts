@@ -61,7 +61,7 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
     if (scenario === 'halt') {
       await page.getByRole('button', { name: COPY['move.across'] }).click();
       const networks = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
-      await expect(networks).toHaveAccessibleDescription('Both ways are closed. ' + COPY['status.dir.why.halt'] + ' Help');
+      await expect(networks).toHaveAccessibleDescription('Both ways are closed. ' + COPY['status.dir.why.halt'] + ' Help with moves');
       await expect(networks.locator('option:disabled')).toHaveCount(2);
       await captureWarning(page.locator('.move-direction + p'), info, `networks-closed-${width}-${scale}x.png`);
       await page.getByRole('link', { name: 'Help with moves' }).press('Enter');
