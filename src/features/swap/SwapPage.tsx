@@ -387,6 +387,8 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
         {text && <p className={issue?.code === 'feeEstimating' ? 'text-warning' : undefined}>{text.main}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{text.second}</p>}
+        {net.id === 'polkadex-testnet' && w?.env.nova && (w.selected?.source === 'polkadot-js' || w.selected?.source === 'nova') &&
+          <p className="text-warning">{t('swap.novaTestnet')}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
 
