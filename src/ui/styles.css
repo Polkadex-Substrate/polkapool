@@ -521,7 +521,7 @@ body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .
 }
 .amount-input:focus-visible { outline: none; box-shadow: none; }
 @media (forced-colors: active) {
-  .token-panel:focus-within { border-color: Highlight; }
+  .token-panel:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
 }
 .amount-input::placeholder { color: var(--text-3); opacity: 1; }
 .amount-input.updating { color: var(--warning); }
