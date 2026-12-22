@@ -23,7 +23,7 @@ import { decodeAddress } from '@polkadot/util-crypto';
 import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
 import { rpcClient, hexToBytes, readCompact } from './rpc.mjs';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
-import { requiredNulls } from '../../src/config/validate.ts';
+import { requiredNulls, validateConfig } from '../../src/config/validate.ts';
 import { installPolkadotFixes, unsignableExtensions } from '../../src/chain/txExtensions.ts';
 import { LIBRARY_EXTENSIONS } from '../../src/chain/submit.ts';
 import { browserDeps, connectPolkadex } from '../../src/chain/client.ts';
@@ -76,6 +76,9 @@ try {
   const constants = runtimeConstantProblems({ consts: expandMetadata(registry, metadata).consts }, net.assets.PDEX.minBalance);
   line(constants.length ? 'FAILED' : 'ok', `pool maths constants${constants.length ? `: ${constants.join('; ')}` : ''}`);
   // The session needs every required value but the status keys, which only new swaps wait for.
+  // Check the shipped settings, not the temporary RPC addresses used for this probe.
+  const problems = validateConfig(base);
+  for (const problem of problems) line('FAILED', `config ${problem}`);
   const missing = requiredNulls(net).filter((m) => m !== 'genesisHash' && m !== 'minSpecVersion');
   for (const m of missing) line('NOT SET', `config ${m} is null`);
   const needed = missing.filter((m) => m !== 'status.publicKeys');
@@ -102,7 +105,7 @@ try {
     console.log(`Wrote ${file}`);
   }
   // 2. The app's own session, once the config can run it.
-  if (net.genesisHash !== null && needed.length === 0) {
+  if (problems.length === 0 && net.genesisHash !== null && needed.length === 0) {
     const client = await connectPolkadex(net, browserDeps());
     session = createChainSession(client, browserSessionDeps());
     await sessionChecks(session, client.api());
@@ -188,7 +191,10 @@ async function sessionChecks(session, api) {
     line(same ? 'ok' : 'FAILED', `the built call decodes to the reviewed arguments: ${call.section}.${call.method} ${JSON.stringify(call.toHuman().args)}`);
   }
   const cap = net.limits.singleSourceSwapCapUsdt;
-  if (net.rpc.crossCheck.length === 0) { line('ok', `no cross-check endpoint${cap === null ? ', none needed on this network' : `, so the single-source cap of ${cap} USDT applies`}`); return; }
+  if (net.rpc.crossCheck.length === 0) {
+    line('ok', cap === null ? 'no cross-check endpoint, none needed on this network' : 'no cross-check endpoint, single-source swap cap applies');
+    return;
+  }
   const cc = await session.crossCheck();
   line(cc.result === 'match' ? 'ok' : 'FAILED', `cross-check at a shared final block: ${cc.result}, ${cc.agreeing} of ${net.rpc.crossCheck.length} endpoint(s) agree${cc.excluded.length ? `, excluded ${cc.excluded.map((e) => `${e.endpoint} (${e.why})`).join(', ')}` : ''}`);
 }
