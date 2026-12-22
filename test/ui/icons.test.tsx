@@ -11,14 +11,16 @@ afterEach(cleanup);
 describe('TokenIcon', () => {
   test.each([
     ['PDEX', 'pdex', '77310bcc17dd3b782a356dfafbe8ca87e93e5fe6de2531126f88b0efaf20039e'],
-    ['USDT', 'usdt', '7c9f13b068996186c4df0f3dcdeeeb86e11cee6d8a9e7597cec19ccee164d7c5'],
+    ['USDT', 'usdt', 'b10af58e2cc7ff53b2ffecddc2053788ef0643a7990b3a80efcd8c50b509eebd'],
   ] as const)('%s uses the official local artwork without extra announcements', (asset, file, sha) => {
     const icon = render(<TokenIcon asset={asset} size={32} />).container.querySelector('img')!;
     expect(icon?.alt).toBe('');
     expect(icon.width).toBe(32);
     expect(icon.getAttribute('src')).toMatch(new RegExp('/' + file + '[.]svg'));
     const bytes = readFileSync(new URL('../../src/ui/tokens/' + file + '.svg', import.meta.url));
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha);
+    // Compare the issuer's original path separately from the CSP-safe presentation attributes.
+    const drawing = asset === 'PDEX' ? bytes : bytes.toString().match(/<path .*? d="([^"]+)"/)![1]!;
+    expect(createHash('sha256').update(drawing).digest('hex')).toBe(sha);
   });
   test('both marks render and differ', () => {
     const a = render(<TokenIcon asset="PDEX" />).container.innerHTML;
@@ -36,8 +38,9 @@ function luminance(hex: string) {
 describe('brand colours and size', () => {
   test('the issuer artwork keeps at least 3:1 contrast', () => {
     const svg = readFileSync('src/ui/tokens/usdt.svg', 'utf8');
-    expect(svg).toContain('fill: #009393;');
-    expect(svg).toContain('fill: #fff;');
+    expect(svg).not.toMatch(/<style|style=/);
+    expect(svg).toContain('<circle fill="#009393" cx="400" cy="400" r="400"');
+    expect(svg).toContain('<path fill="#fff" fill-rule="evenodd"');
     const disc = '#009393', glyph = '#ffffff';
     const [hi, lo] = [luminance(disc), luminance(glyph)].sort((a, b) => b - a);
     expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(3);

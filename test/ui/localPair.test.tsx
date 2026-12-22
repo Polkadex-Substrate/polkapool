@@ -113,3 +113,28 @@ test('typeahead, dismissal and an asynchronous pause cannot silently change the 
   expect(from().getAttribute('aria-expanded')).toBe('false');
   expect(swap.getSnapshot().form.from).toBe('PDEX');
 });
+
+test('an internal pointer press with no next focus target still selects the option', async () => {
+  const { user, swap } = await local();
+  await user.click(from());
+  const target = screen.getByRole('option', { name: 'USD on Home' });
+  fireEvent.pointerDown(target);
+  fireEvent.blur(document.activeElement!, { relatedTarget: null });
+  expect(target.isConnected).toBe(true);
+  fireEvent.click(target);
+  expect(swap.getSnapshot().form.from).toBe('USDT');
+  expect(document.activeElement).toBe(from());
+});
+
+test('ArrowUp opens the menu and the non-color mark stays on the selection as focus moves', async () => {
+  const { user } = await local();
+  to().focus();
+  await user.keyboard('{ArrowUp}{Home}');
+  const current = screen.getByRole('option', { name: 'USD on Home' });
+  const other = screen.getByRole('option', { name: 'PDEX on Home' });
+  expect(document.activeElement).toBe(other);
+  expect(current.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  expect(other.querySelector('svg')).toBeNull();
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(to());
+});
