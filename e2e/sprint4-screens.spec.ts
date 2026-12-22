@@ -197,6 +197,7 @@ test.describe('other networks', () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       });
       expect(requests).toBe(0);
+      expect(node.calls.filter(method => method === 'author_submitExtrinsic' || method === 'author_submitAndWatchExtrinsic')).toEqual([]);
       expect(wallet.signed).toHaveLength(0);
       expect(node.included).toHaveLength(0);
       expect(watch.strayRequests).toEqual([]);

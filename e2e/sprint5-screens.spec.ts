@@ -4,7 +4,6 @@
 // Dark theme, two widths (1280 and 320). Keyboard only: every control is reached with locator.focus() and acted on
 // with page.keyboard.press(), never .click(), so :focus-visible is on and the focus ring is in the picture.
 // Each screen is saved as the viewport (fullPage false) and, beside it, the full page (-full) when the page is taller.
-// States the fake chain cannot serve are listed as fixme with the reason; capture those on the testnet build.
 import { failWalletChunk } from './support/walletChunk.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,7 +45,7 @@ async function shoot(page: Page, n: number, route: string, state: string, widths
     await page.setViewportSize({ width, height: 800 });
     // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
     const activityFocus = state === 'show-more-row-51' || state === 'dismiss-keep' || state === 'remove-next-row';
-    const center = n === 11 || n === 14 || activityFocus || state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
+    const center = n === 11 || n === 14 || n === 15 || activityFocus || state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
     await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
     if (activityFocus) {
       const target = state === 'dismiss-keep'
@@ -61,6 +60,16 @@ async function shoot(page: Page, n: number, route: string, state: string, widths
       });
       expect(clearance, `${state} at ${width} must show the entire focus ring`).toBeGreaterThanOrEqual(0);
       await expectUncovered(target);
+    }
+    if (n === 15) {
+      const title = page.getByRole('heading', { level: 1 });
+      await expect(title).toHaveCount(1);
+      await expect(title).toHaveAccessibleName('Buy PDEX with tUSDT on Sepolia');
+      const swap = page.getByRole('heading', { level: 2, name: COPY['nav.swap'], exact: true });
+      await expect(swap).toBeFocused();
+      await expectUncovered(swap);
+      expect(await swap.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none')).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
     if (n === 14) {
       const field = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
@@ -97,6 +106,11 @@ async function shoot(page: Page, n: number, route: string, state: string, widths
       await expectUncovered(page.locator('.move-tabs [aria-pressed="true"]'));
       await expectUncovered(page.locator('.swap-form .details-row summary'));
       await expectUncovered(page.locator('#swap-next-step'));
+    }
+    if (n === 15) {
+      expect(await page.evaluate(() => window.scrollY), 'Full-page Buy must start above the sticky header').toBe(0);
+      await expectUncovered(page.getByRole('heading', { level: 1 }));
+      await expectUncovered(page.getByRole('heading', { level: 2, name: COPY['nav.swap'], exact: true }));
     }
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}-full.png`), fullPage: true, animations: 'disabled' });
   }
@@ -346,8 +360,37 @@ test.describe('staged swap recovery', () => {
     expect(watch.strayRequests).toEqual([]);
     expect(watch.pageErrors).toEqual([]);
   });
+
+  test('15 staged buy route with the swap card: heading outline', async ({ page, node, wallet, watch }) => {
+    // Simulate an arrival at the start of this route. Older receipts belong to Other Networks.
+    const now = Date.now();
+    await page.clock.setFixedTime(now);
+    const record = { ...bridgeAddressFixture('in', wallet.address, now), state: 'delivered' };
+    await page.addInitScript(({ key, record }) => localStorage.setItem(key, JSON.stringify([record])), { key: movesKey(NET.id), record });
+    await open(page, '/', COPY['nav.swap']); await connected(page);
+    const banner = page.getByRole('banner');
+    await press(page, banner.getByRole('button', { name: COPY['wallet.connectWallet'] }));
+    await press(page, page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+    await expect(banner.getByRole('button', { name: shortAddress(wallet.address) })).toBeVisible();
+    await press(page, page.getByText(COPY['route.group'], { exact: true }));
+    await press(page, page.getByRole('group', { name: 'From', exact: true }).getByRole('radio', { name: 'tUSDT on Sepolia' }), 'Space');
+    const legs = page.getByRole('list', { name: COPY['route.tracker'] }).getByRole('listitem');
+    await expect(legs.first()).toContainText(COPY['route.state.done']);
+    await expect(legs.last()).toHaveAttribute('aria-current', 'step');
+    const next = page.getByRole('button', { name: COPY['move.continueSwap'] });
+    await expect(next).toBeEnabled();
+    await press(page, next);
+    await expect(page.getByRole('heading', { level: 2, name: COPY['nav.swap'], exact: true })).toBeFocused();
+    await expect(page.locator('#swap-pay')).toBeVisible();
+    await expect(page.getByRole('button', { name: COPY['swap.review'], exact: true })).toBeEnabled();
+    await shoot(page, 15, 'staged', 'buy-headings');
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.calls.filter(method => method === 'author_submitExtrinsic' || method === 'author_submitAndWatchExtrinsic')).toEqual([]);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
 });
-test('15 staged buy route with the swap card: heading outline', async () => { test.fixme(true, 'needs a live move route; the unit test counts one h1 under a staged route'); });
 
 test('16 swap: empty form has one disabled Swap button and a secondary wallet action', async ({ page }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page);
