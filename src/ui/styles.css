@@ -546,7 +546,8 @@ body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .
 .token-options .option { overflow-wrap: anywhere; }
 .token-options .option svg { margin-left: auto; flex: none; }
 @media (min-width: 700px) {
-  .swap-workspace .token-options { left: 0; right: auto; }
+  .swap-workspace .local-token { position: relative; }
+  .swap-workspace .token-options { left: 0; right: auto; width: min(30vw, 240px); }
 }
 .token-chip img, .token-options img, .hero-row img, .pair-icons img { flex: none; }
 .swap-workspace .flip[aria-disabled="true"] { color: var(--text-3); border-color: var(--disabled); }
