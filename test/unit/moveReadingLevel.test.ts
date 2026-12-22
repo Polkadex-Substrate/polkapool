@@ -1314,3 +1314,9 @@ test.each([
   expect(line).toBe(`You need PDEX for the network fee. The quote was ${shown}\u00a0PDEX.`);
   expect(grade(line.replace(shown, spoken))).toBeLessThanOrEqual(5);
 });
+
+test('closed Move help and signing reasons read at grade five', () => {
+  for (const key of ['move.bothClosed', 'move.noSigning', 'move.helpLink', 'help.q.moveClosed', 'help.moveClosed'] as const) {
+    expect(grade(COPY[key]), key).toBeLessThanOrEqual(5);
+  }
+});

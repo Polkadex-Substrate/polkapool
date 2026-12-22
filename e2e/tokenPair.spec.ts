@@ -61,11 +61,11 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
     if (scenario === 'halt') {
       await page.getByRole('button', { name: COPY['move.across'] }).click();
       const networks = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
-      const names = { chain: 'Sepolia', network: 'Polkadex testnet' };
-      const closed = (key: 'move.in' | 'move.out') => t('move.closed', { direction: t(key, names) });
-      await expect(networks).toHaveAccessibleDescription(`${closed('move.in')} ${closed('move.out')}`);
+      await expect(networks).toHaveAccessibleDescription('Both ways are closed. ' + COPY['status.dir.why.halt'] + ' Help');
       await expect(networks.locator('option:disabled')).toHaveCount(2);
       await captureWarning(page.locator('.move-direction + p'), info, `networks-closed-${width}-${scale}x.png`);
+      await page.getByRole('link', { name: 'Help with moves' }).press('Enter');
+      await expect(page.getByText('Why is a move on hold?')).toBeFocused();
       await open(page, '/pool', COPY['nav.pool']);
       const pool = page.locator('#pool-issue');
       const deposit = 'You cannot add funds to the pool right now.';

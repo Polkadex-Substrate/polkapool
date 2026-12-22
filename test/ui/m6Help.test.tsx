@@ -124,3 +124,11 @@ test('Help groups the common tasks before release diagnostics', async () => {
   expect(screen.getByText(t('help.q.minimum', helpVars)).closest('details')!.nextElementSibling?.textContent).toBe('Swaps and pools');
   expect(headings).toEqual(['Getting started', 'Swaps and pools', 'Other networks', 'Support', t('help.real.title')]);
 });
+
+test('Move links to the focused Help answer without a reopening promise', () => {
+  render(<MemoryRouter initialEntries={['/help?topic=move-closed']}><HelpPage net={TESTNET} /></MemoryRouter>);
+  const summary = screen.getByText('Why is a move on hold?');
+  expect(document.activeElement).toBe(summary);
+  expect([...document.querySelectorAll('details[open]')]).toEqual([summary.closest('details')]);
+  expect(summary.closest('details')!.textContent).toContain('Check Status');
+});
