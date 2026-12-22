@@ -451,20 +451,7 @@ export class MoveController {
     try {
       const stored = readStoredMoves(this.d.storage, this.d.net);
       if (stored.unreadable.length) keepUnreadable(this.d.storage, this.d.net.id, stored.unreadable, this.d.now());
-      const theirs = new Map(stored.records.map((v) => [v.id, v] as const));
-      const merged = history.map((m) => { const s = theirs.get(m.id); return s && (s.swapCompleted || STAGE[s.state] > STAGE[m.state]) ? s : m; });
-      // The stored order is the tracking order, newest first (review S2 M1, DECISIONS 207):
-      // a row only the other tab has goes in just before the next row of its stored order this tab
-      // also has, so a tab that has not seen a newer move never pushes it down.
-      const ours = new Set(history.map((m) => m.id));
-      let waiting: MoveRecord[] = [];
-      for (const v of stored.records) {
-        if (!ours.has(v.id)) { waiting.push(v); continue; }
-        merged.splice(merged.findIndex((m) => m.id === v.id), 0, ...waiting); waiting = [];
-      }
-      merged.push(...waiting);
-      // The list stays within the cap: only the oldest finished moves go, never the move on screen (UI-18).
-      const kept = trimMoves(merged, undefined, new Set([this.s.record?.id, justRecorded].filter((id): id is string => !!id)));
+      const kept = this.mergeHistory(history, stored.records, justRecorded);
       this.d.storage.setItem(this.key(), encodeMoves(kept));
       return { saved: true, history: kept };
     } catch { return { saved: false, history }; } // the person sees the unsaved notice
@@ -475,7 +462,39 @@ export class MoveController {
     const latest = (id: string): MoveRecord => history.find((v) => v.id === id)!;
     this.update({ history, record: activate ? latest(r.id) : current && latest(current.id), historySaved, saved: historySaved && this.s.journeySaved });
   }
-  exportHistory(): string { return encodeMoves(this.s.history); }
+  private mergeHistory(history: MoveRecord[], stored: MoveRecord[], justRecorded?: string): MoveRecord[] {
+    const theirs = new Map(stored.map((v) => [v.id, v] as const));
+    const merged = history.map((m) => { const s = theirs.get(m.id); return s && (s.swapCompleted || STAGE[s.state] > STAGE[m.state]) ? s : m; });
+    // The stored order is the tracking order, newest first (review S2 M1, DECISIONS 207):
+    // a row only the other tab has goes in just before the next row of its stored order this tab
+    // also has, so a tab that has not seen a newer move never pushes it down.
+    const ours = new Set(history.map((m) => m.id));
+    let waiting: MoveRecord[] = [];
+    for (const v of stored) {
+      if (!ours.has(v.id)) { waiting.push(v); continue; }
+      merged.splice(merged.findIndex((m) => m.id === v.id), 0, ...waiting); waiting = [];
+    }
+    merged.push(...waiting);
+    // The list stays within the cap: only the oldest finished moves go, never the move on screen (UI-18).
+    return trimMoves(merged, undefined, new Set([this.s.record?.id, justRecorded].filter((id): id is string => !!id)));
+  }
+
+  /** Refresh the list only. A storage event must never switch the active move or start a check. */
+  refreshHistory(): void {
+    if (!this.historyReadable) return;
+    let stored: MoveRecord[];
+    try { stored = readStoredMoves(this.d.storage, this.d.net).records; }
+    catch { return; }
+    const before = this.s.history, history = this.mergeHistory(before, stored);
+    if (history.length === before.length && history.every((row, i) => row === before[i])) return;
+    const added = history.filter(row => !before.some(old => old.id === row.id));
+    this.update({ history, unchecked: [...this.s.unchecked, ...unread(added, this.d.net)] });
+  }
+
+  exportHistory(): string {
+    this.refreshHistory();
+    return encodeMoves(this.s.history);
+  }
   /** Saves history only: no read, signing request, or change to the active move/checkpoint. */
   retrySaveHistory(): boolean {
     const { saved: historySaved, history } = this.saveHistory(this.s.history), current = this.s.record;
