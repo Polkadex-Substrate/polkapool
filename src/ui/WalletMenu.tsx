@@ -128,7 +128,8 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
     return (
       <div className="connect-none">
         {!onDone && <p>{t('wallet.none')}</p>}
-        <p className="muted small">{t('wallet.get')}</p>
+        <p>{t('wallet.get')}</p>
+        <p className="muted small">{t('wallet.toolbar')}</p>
       </div>
     );
   }
@@ -224,6 +225,19 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     (opener?.isConnected && !opener.disabled ? opener : trigger.current)?.focus();
   }, [opener, setOpen]);
 
+  // Extensions may become available after the startup checks have finished.
+  useEffect(() => {
+    if (!open || !empty || !wallet) return;
+    const detect = wallet.detectExtensions;
+    detect();
+    window.addEventListener('focus', detect);
+    document.addEventListener('visibilitychange', detect);
+    return () => {
+      window.removeEventListener('focus', detect);
+      document.removeEventListener('visibilitychange', detect);
+    };
+  }, [open, empty, wallet]);
+
   // This is a non-modal panel: focus may leave naturally. Dismiss without
   // returning focus when the user moves to another control outside the wrapper.
   useEffect(() => {
@@ -276,7 +290,10 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
           </div>
           {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
           <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
-          {empty && <button type="button" className="btn btn-cta" onClick={() => pageReload.run()}>{t('wallet.refreshPage')}</button>}
+          {empty && <div className="small muted">
+            {!polkadexGuidance(s.env, false) && <span>{t('wallet.justInstalled')} </span>}
+            <button type="button" className="link-button wallet-refresh" onClick={() => pageReload.run()}>{t('wallet.refreshPage')}</button>
+          </div>}
         </div>
       )}
     </div>
