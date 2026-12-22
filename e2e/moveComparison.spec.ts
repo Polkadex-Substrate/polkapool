@@ -28,10 +28,15 @@ for (const width of [1280, 390]) for (const direction of ['in', 'out']) {
     await expect(card.getByText(COPY['move.expiryNoteNone'])).toBeHidden();
     await expect(card.locator('button[type=submit]')).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(card.getByText(COPY['move.linked'])).toBeHidden();
+    if (direction === 'out') await expect(card.locator('input[type=checkbox]')).toBeHidden();
+    for (const summary of await card.locator('summary').all()) {
+      expect(await summary.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    }
     await capture('proposal');
     await card.locator('details').evaluateAll(items => items.forEach(item => item.setAttribute('open', '')));
     await expect(card.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
-    await expect(card.locator('details input')).toBeVisible();
+    await expect(card.locator('details input[placeholder]')).toBeVisible();
     await capture('expanded');
   });
 }
