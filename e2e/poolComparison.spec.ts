@@ -24,7 +24,9 @@ for (const width of [1280, 390]) {
     const preview = await card.evaluateHandle(previewPool);
     await card.evaluate((source, clone) => source.replaceWith(clone), preview);
     await expect(fee).toHaveText(original);
-    await expect(card.getByRole('link', { name: 'Learn more' })).toHaveAttribute('href', '#/help');
+    await expect(card.getByRole('link', { name: 'Learn more' })).toHaveAttribute('href', '#/help?topic=pool-shares');
+    await expect(card.getByRole('link', { name: 'Learn more' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(card.locator('.pool-overview details > summary .chev')).toBeVisible();
     await expect(card.locator('.pool-stats dt')).toHaveText([COPY['pool.reserves'], COPY['pool.price']]);
     await expect(card.getByText(COPY['pool.position.connect'])).toBeVisible();
     await expect(card.locator('.btn-cta')).toHaveCount(1);
