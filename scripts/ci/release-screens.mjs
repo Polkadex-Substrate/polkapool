@@ -9,7 +9,7 @@ const report = JSON.parse(readFileSync('screen-results.json', 'utf8'));
 const fail = message => { throw new Error('Screen inventory: ' + message); };
 if (!/^[a-f0-9]{40}$/.test(commit ?? '')) fail('missing checkout SHA');
 const { expected, unexpected, skipped, flaky } = report.stats;
-if (expected !== 46 || skipped !== 6 || unexpected || flaky) fail('expected 46 passes and 6 classified skips');
+if (expected !== 47 || skipped !== 5 || unexpected || flaky) fail('expected 47 passes and 5 classified skips');
 
 const pending = [];
 let passed = 0;
@@ -28,7 +28,7 @@ function visit(suite) {
 }
 report.suites.forEach(visit);
 if (passed !== expected) fail('inconsistent test results');
-const required = ['4/7', '4/8', '4/10', '4/29', '5/11', '5/15'];
+const required = ['4/7', '4/8', '4/10', '4/29', '5/15'];
 if (pending.map(row => row.id).sort().join() !== required.sort().join()) fail('unexpected skipped cases');
 
 const states = JSON.parse(readFileSync(new URL('./release-screens.json', import.meta.url), 'utf8'));

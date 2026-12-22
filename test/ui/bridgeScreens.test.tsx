@@ -607,6 +607,62 @@ test('a restored swap with no reference can be set aside as never sent, and the 
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.localSwap).not.toHaveBeenCalled();
 });
 
+test.each(['Back', 'Close', 'Escape', 'moved'] as const)('Move review dismissal after a slow read, %s', async how => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const amount = screen.getByLabelText(t('move.amount', { asset: 'tUSDT' }));
+  await user.type(amount, '1');
+  const controller = m.services().move!;
+  const read = controller.readQuote.bind(controller);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(controller, 'readQuote').mockImplementationOnce(async () => { await pending; return read(); });
+  await user.keyboard('{Enter}');
+  expect(controller.getSnapshot().busy).toBe(true);
+  // Chromium drops focus when the pending read disables the fieldset. happy-dom keeps it.
+  amount.blur();
+  expect(document.activeElement).toBe(document.body);
+  await act(async () => { release(); await flush(); });
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  const other = screen.getByRole('button', { name: t('move.local') });
+  if (how === 'moved') other.focus();
+  if (how === 'Back' || how === 'Close') {
+    await user.click(within(dialog).getByRole('button', { name: t(how === 'Back' ? 'swap.cancel' : 'wallet.close') }));
+  } else await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement === (how === 'moved' ? other : amount)).toBe(true);
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+});
+
+test.each([false, true])('dismiss Move during the last read, user moved focus: %s', async moved => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const amount = screen.getByLabelText(t('move.amount', { asset: 'tUSDT' }));
+  await user.type(amount, '1');
+  const c = m.services().move!;
+  const read = c.readQuote.bind(c);
+  vi.spyOn(c, 'readQuote').mockImplementationOnce(() => { amount.blur(); return read(); });
+  await user.keyboard('{Enter}');
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  let release!: () => void;
+  const head = vi.spyOn(m.chain, 'head').mockImplementationOnce(() => new Promise<number>(resolve => { release = () => resolve(10); }));
+  await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
+  await waitFor(() => expect(head).toHaveBeenCalledOnce());
+  // Mirror the disabled fieldset on the input. happy-dom checks only its own attribute.
+  expect(amount.closest('fieldset')!.disabled).toBe(true);
+  amount.setAttribute('disabled', '');
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(c.getSnapshot().busy).toBe(true);
+  const other = screen.getByRole('button', { name: t('move.local') });
+  if (moved) other.focus();
+  amount.removeAttribute('disabled');
+  await act(async () => { release(); await flush(); });
+  expect(c.getSnapshot().busy).toBe(false);
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+  expect(document.activeElement === (moved ? other : amount)).toBe(true);
+});
+
 test('UI-22 Move: Enter in the amount field does what Review move does, in one form with typed buttons', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));

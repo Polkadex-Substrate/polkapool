@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
+import storage from '../test/fixtures/storage-394.json' with { type: 'json' };
+import { mockSepolia } from './support/mockSepolia.ts';
 import { activityKey } from '../src/core/activity/activity.ts';
 import { TYPEAHEAD_ACCOUNTS } from './support/walletTypeaheadAccounts.ts';
 import { shortAddress } from '../src/features/swap/format.ts';
@@ -38,13 +40,13 @@ test.beforeAll(() => {
 });
 
 /** Saves the page as it stands at both widths: the viewport, and the full page beside it. The state is kept. */
-async function shoot(page: Page, n: number, route: string, state: string): Promise<void> {
+async function shoot(page: Page, n: number, route: string, state: string, widths: readonly number[] = WIDTHS): Promise<void> {
   const keep = page.viewportSize() ?? { width: 1280, height: 800 };
-  for (const width of WIDTHS) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 800 });
     // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
     const activityFocus = state === 'show-more-row-51' || state === 'dismiss-keep' || state === 'remove-next-row';
-    const center = n === 14 || activityFocus || state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
+    const center = n === 11 || n === 14 || activityFocus || state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
     await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
     if (activityFocus) {
       const target = state === 'dismiss-keep'
@@ -215,7 +217,50 @@ test('10 swap: review opened with Enter from the pay field, then Back', async ({
   await press(page, sheet.getByRole('button', { name: COPY['swap.cancel'] })); await expect(pay).toBeFocused(); await shoot(page, 10, 'swap', 'review-back');
 });
 
-test('11 across: Move review opened with Enter', async () => { test.fixme(true, 'needs a live move route (fee settings and Ethereum reads) the fake chain does not serve; capture on the testnet build'); });
+test.describe('Move keyboard review', () => {
+  test.use({ blockTimeMs: 0 });
+  test('11 across: Move review opened with Enter', async ({ page, wallet, node, watch }) => {
+    node.seedReviewStorage(storage.entries);
+    await mockSepolia(page);
+    await open(page, '/', COPY['nav.swap']); await connected(page);
+    const banner = page.getByRole('banner');
+    await press(page, banner.getByRole('button', { name: COPY['wallet.connectWallet'] }));
+    await press(page, page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+    await expect(banner.getByRole('button', { name: shortAddress(wallet.address) })).toBeVisible();
+    await press(page, page.getByRole('button', { name: COPY['move.across'], exact: true }));
+    await press(page, page.getByLabel(COPY['move.direction'], { exact: true }), 'End');
+    await press(page, page.getByRole('combobox', { name: 'To Sepolia' }), 'End');
+    await press(page, page.getByRole('button', { name: 'Send to another address' }));
+    const recipient = '0x' + '12'.repeat(20);
+    await page.getByLabel(t('move.recipient', { chain: 'Sepolia' })).focus();
+    await page.keyboard.type(recipient);
+    const amount = page.getByLabel('Amount of tUSDT');
+    await press(page, amount, '2');
+    await expect(page.getByRole('status', { name: 'You get at least (estimate)' })).toHaveText('2 tUSDT');
+    const dialog = page.getByRole('dialog', { name: COPY['move.reviewTitle'] });
+    const title = dialog.getByRole('heading', { name: COPY['move.reviewTitle'] });
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      await press(page, amount);
+      await expect(title).toBeFocused();
+      await expectUncovered(title);
+      await expect(dialog).toContainText(recipient);
+      await expect(dialog.getByRole('button', { name: COPY['move.confirm'] })).toBeDisabled();
+      await shoot(page, 11, 'across', 'review-by-enter', [width]);
+      await press(page, dialog.getByRole('button', { name: COPY['swap.cancel'], exact: true }));
+      await expect(dialog).toHaveCount(0);
+      await expect(amount).toBeFocused();
+      await expect(amount).toHaveValue('2');
+      await shoot(page, 11, 'across', 'review-back', [width]);
+      await expectUncovered(amount);
+    }
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
+});
+
 test('12 status: a status file with an unknown message key', async ({ page, statusHost }) => {
   statusHost.scenario = 'unknownMessage';
   await open(page, '/status', COPY['nav.status']);
