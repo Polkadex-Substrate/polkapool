@@ -10,7 +10,7 @@ export function previewPool(card: HTMLElement): HTMLElement {
   label.textContent = 'More about fees and risks';
   label.append(overview.querySelector('summary .chev')!.cloneNode(true));
   const more = document.createElement('dl');
-  more.className = 'kv';
+  more.className = 'kv pool-stats';
   more.append(...Array.from(stats.children).slice(2));
   const notice = preview.querySelector('.pool-notes .info-chip span')!;
   const full = document.createElement('p');
