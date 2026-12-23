@@ -506,6 +506,8 @@ export const COPY = Object.freeze({
   'feedback.failed': 'Your report could not be sent. Check your connection and try again in a minute.',
   'shell.explorer': 'Polkadex explorer (mainnet)',
   'shell.newTab': '(opens in a new tab)',
+  'explorer.viewTx': 'View on the explorer',
+  'explorer.viewAccount': 'View this account on the explorer',
   'shell.framed': 'This app cannot run inside another site. Open it directly at its own address.',
   'shell.pathGateway': 'Open this app at its own address. Approvals are turned off on this link.',
   'shell.configBlocked': 'This app’s settings do not match the network, so it is switched off. Nothing here can be used until this is fixed.',

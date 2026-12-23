@@ -5,7 +5,7 @@
 import { U128_MAX } from '../core/amounts/rounding.ts';
 import { isValidAssetId } from '../core/encoding/assetKind.ts';
 import { capProblems } from '../core/bridge/caps.ts';
-import type { AssetConfig, PolkadexNetworkConfig } from './networks.ts';
+import { POLKADEX_EXPLORER_URL, type AssetConfig, type PolkadexNetworkConfig } from './networks.ts';
 
 const GENESIS_RE = /^0x[0-9a-f]{64}$/;
 
@@ -89,6 +89,16 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     if (c.assets.USDT.kind === 'Native') out.push('assets.USDT must not be Native');
   }
   if (c.pool.lpTokenId !== null && !isValidAssetId(c.pool.lpTokenId)) out.push('pool.lpTokenId is not a u128 decimal string');
+  for (const [key, part] of [['extrinsicUrl', '{hash}'], ['accountUrl', '{address}']] as const) {
+    const url = c.explorer[key];
+    if (url === null) continue;
+    try {
+      const u = new URL(url);
+      if (u.protocol !== 'https:') out.push(`explorer.${key} must be https://`);
+      if (c.isTestnet && u.host === new URL(POLKADEX_EXPLORER_URL).host) out.push(`explorer.${key} points a testnet at the mainnet explorer`);
+    } catch { out.push(`explorer.${key} is not a URL`); }
+    if (!url.includes(part)) out.push(`explorer.${key} must contain ${part}`);
+  }
   if (c.bridge) {
     const b = c.bridge;
     try {

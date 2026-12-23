@@ -4295,3 +4295,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     the disabled Swap button. The actions and their order stay the same.
     The wallet menu and Pool keep "Connect wallet". Move keeps "Enter an
     amount". The CEO retained "Copy" under decision 118.
+
+305. **Explorer links name the final block and stay on one network (#123).**
+    The public explorer finds a transaction by block number and hash
+    (`/tx/<block>/<hash>`); a hash alone opens an error page. The app
+    keeps the including block's number beside its hash and links a
+    transaction only once that block is final. Swap, Pool, Activity and
+    the wallet menu link on mainnet. The public explorer is mainnet only,
+    so testnet templates stay unset and the config check refuses one that
+    names the mainnet explorer. Copying the reference works everywhere.
+
+    A move from Polkadex to Ethereum does not store its source block, so
+    it keeps the copy action until that block is recorded.

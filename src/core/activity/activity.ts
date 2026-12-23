@@ -35,6 +35,17 @@ export interface ActivityLeg {
   error?: { code: string; copyKey: string };
 }
 
+/**
+ * The leg with the block that now holds its transaction. The hash and the number are kept as one pair: a block
+ * reported without its number drops the number of an earlier block, so a link never mixes two blocks (#123).
+ */
+export function legInBlock(leg: ActivityLeg, blockHash: string | undefined, e: { type: string; blockHash?: string; blockNumber?: number }): ActivityLeg {
+  if (!blockHash || !isTxReference(blockHash)) return leg;
+  const { blockNumber: before, ...rest } = leg;
+  const number = e.blockHash === blockHash ? e.blockNumber : leg.blockHash === blockHash ? before : undefined;
+  return { ...rest, blockHash, ...(number === undefined ? {} : { blockNumber: number }) };
+}
+
 export interface ActivityRecord {
   v: 1;
   /** A backup claim still awaiting a matching finalized call and outcome. */

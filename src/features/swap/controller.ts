@@ -24,7 +24,7 @@ import { confirmFailure, headStalled, isConfirmFailure, type ConfirmFailure } fr
 import { preflightSwap, type PreflightCode, type PreflightContext, type PreflightIssue, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
-import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
+import { legInBlock, supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
 import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
 import { readFeePaid, readSwapExecuted, type SwapWant } from '../../chain/events.ts';
@@ -736,7 +736,7 @@ export class SwapController {
         ? { ...next, failure: { code: refusal.code } } : next;
       const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
-      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && isTxReference(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+      const leg = { ...legInBlock(t.record.legs[0], state.blockHash, e), ...(err ? { error: err } : {}) };
       return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
     });
     this.live = { id, event, settle: () => { void this.settleByHash(id, update); } };

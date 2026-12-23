@@ -4,6 +4,8 @@ import { hasCopy, t, tKey, type CopyKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
+import { isFinal } from '../../core/lifecycle/txMachine.ts';
+import { polkadexTxUrl } from '../../ui/explorerLinks.ts';
 import { activityKey, ACTIVITY_CAP, detailLines, dismissible, forAccount, markStuck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import { txLine } from '../../core/swap/txView.ts';
@@ -452,6 +454,7 @@ const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }:
   const fee = paid ?? (refused ? token : t('value.unknown'));
   const { title, summary, from, to } = describeRecord(svc, r, amt);
   const details = detailLines(r).map(([k, v]) => `${hasCopy(k) ? tKey(k) : k}: ${v}`).join('\n');
+  const explorer = r.unverified || !isFinal(r.state) ? null : polkadexTxUrl(net, leg0.txHash, leg0.blockNumber);
   const onCheck = async (): Promise<void> => {
     const request = ++generation.current;
     onChecked(r.id);
@@ -488,6 +491,7 @@ const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }:
             <button type="button" ref={dismiss} className="btn btn-ghost btn-sm" onClick={() => setConfirming(true)}>{t('activity.dismiss')}</button>
           )}
           <CopyDetails value={details} />
+          {explorer && <a className="btn btn-ghost btn-sm" href={explorer} target="_blank" rel="noopener noreferrer">{t('explorer.viewTx')} <span className="sr-only">{t('shell.newTab')}</span></a>}
         </div>}
       <div role="status" aria-label={t('activity.checkStatus')} aria-live="polite" className="small">{note && <p>{note}</p>}</div>
       {keptNote && <p className="muted small">{t('activity.keptByCheck')}</p>}

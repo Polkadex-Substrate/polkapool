@@ -6,6 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t, tKey } from '../copy/en.ts';
 import { TESTNET } from '../config/networks.ts';
+import { polkadexAccountUrl } from './explorerLinks.ts';
 import type { HiddenNetworks } from '../wallets/injected.ts';
 import type { WalletController, WalletSnapshot } from '../wallets/walletController.ts';
 import { shortAddress } from '../features/swap/format.ts';
@@ -287,6 +288,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   }, [open, setOpen, dismiss]);
 
   const selected = s?.selected ?? null;
+  const accountUrl = svc && selected ? polkadexAccountUrl(svc.net, selected.address) : null;
   return (
     <div className="wallet-menu" ref={wrap}>
       {phase === 'connected' && selected ? (
@@ -310,6 +312,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
             </button>
           </div>
           {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
+          {accountUrl && <p><a className="link small" href={accountUrl} target="_blank" rel="noopener noreferrer">{t('explorer.viewAccount')} <span className="sr-only">{t('shell.newTab')}</span></a></p>}
           <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
         </div>
       )}

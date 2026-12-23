@@ -219,6 +219,8 @@ export interface ResultLike {
   txHash?: { toHex(): string };
   status: { type: string; isInBlock?: boolean; isFinalized?: boolean; asInBlock?: { toHex(): string }; asFinalized?: { toHex(): string } };
   events: readonly EventRecordLike[];
+  /** The including block's number; polkadot.js gives 0 when it could not read the header. */
+  blockNumber?: { toString(): string };
   /** Set by polkadot.js when it could not read the events of an included transaction. */
   internalError?: unknown;
 }
@@ -229,7 +231,8 @@ export function eventsForResult(r: ResultLike, registry: unknown): TxEvent[] {
   if (t === 'InBlock' || t === 'Finalized') {
     const hash = (t === 'InBlock' ? r.status.asInBlock : r.status.asFinalized)?.toHex() ?? '';
     const outcome: TxOutcome = r.internalError ? { ok: null, reason: 'internalError' } : outcomeFromEvents(r.events, registry).outcome;
-    return [{ type: t === 'InBlock' ? 'inBlock' : 'finalized', blockHash: hash, outcome }];
+    const number = Number(r.blockNumber?.toString());
+    return [{ type: t === 'InBlock' ? 'inBlock' : 'finalized', blockHash: hash, ...(Number.isSafeInteger(number) && number > 0 ? { blockNumber: number } : {}), outcome }];
   }
   if (t === 'Future' || t === 'Ready' || t === 'Broadcast' || t === 'Retracted' || t === 'Dropped' || t === 'Usurped' || t === 'Invalid' || t === 'FinalityTimeout') {
     return [{ type: 'pool', status: t }];

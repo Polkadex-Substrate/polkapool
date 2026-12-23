@@ -10,6 +10,10 @@ Activity, Status, Help and the unknown-page screen. It opens in a new tab with
 `noopener noreferrer`, a visible external-link icon, a screen-reader new-tab
 notice and a 44-pixel minimum touch target. It requires no connected wallet.
 
+On mainnet, finished swaps and pool changes link to their transaction page and
+the wallet menu links to the account page (#123, decision 305). Each link names
+the final block and the hash, checked on the live explorer on 2026-12-23.
+
 The label says **Polkadex explorer (mainnet)**: that public site currently
 identifies itself as mainnet. The app's testnet transaction and account URL
 templates stay unset. A testnet transaction must never point at mainnet simply

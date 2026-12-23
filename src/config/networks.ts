@@ -71,6 +71,7 @@ export interface PolkadexNetworkConfig {
   minSpecVersion: number | null;
   assets: { PDEX: AssetConfig; USDT: AssetConfig | null };
   pool: { lpTokenId: string | null; account: string | null };
+  /** Page templates of this network's own explorer: {hash}, with {block} where the page needs it, and {address}. */
   explorer: { extrinsicUrl: string | null; accountUrl: string | null };
   historyIndexerUrl: string | null;
   /**
@@ -168,7 +169,8 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   minSpecVersion: null, // first runtime with Ismp + HyperFungibleToken (facts U2)
   assets: Object.freeze({ PDEX, USDT: null }), // created by governance (facts U3)
   pool: Object.freeze({ lpTokenId: null, account: null }), // after seeding
-  explorer: Object.freeze({ extrinsicUrl: null, accountUrl: null }),
+  // Checked on the live explorer on 2026-12-23 (#123): a transaction page needs its block number and hash.
+  explorer: Object.freeze({ extrinsicUrl: `${POLKADEX_EXPLORER_URL}tx/{block}/{hash}`, accountUrl: `${POLKADEX_EXPLORER_URL}account/{address}` }),
   historyIndexerUrl: null,
   faucetUrl: null, // no faucet on mainnet
   bridge: null,
