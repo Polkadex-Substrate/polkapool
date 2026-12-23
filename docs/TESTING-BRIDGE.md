@@ -40,7 +40,13 @@ anyone tests a transfer, run the read-only check from the repository root:
 
 ```sh
 node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
-node --experimental-strip-types scripts/spikes/bridge-394-check.mjs --write
+```
+
+To save a fresh v14 capture separately, run this optional command.
+
+```sh
+out=$(mktemp -d) &&
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs --write --out "$out"
 ```
 
 It needs no wallet and no secret, and sends nothing. It prints the spec
@@ -50,13 +56,14 @@ the HFT registrations for Sepolia and so which local asset an arrival of the
 tUSDT contract mints (it must be `777001`, the pool asset; on 393 it was `6`);
 the `send` call signature (recipient and timeout types); and READY or NOT
 READY. It exits 0 only when the gate would open, both PDEX and the pool
-USDT are registered both ways and both have a bridge fee set. The second line also writes
-`test/fixtures/metadata-394.json` (named after the spec the chain runs), with
-the v14 metadata only. Since issue #101 the committed file is the capture of
-block 149531 with v14, v15 and v16 metadata, so give `--write` another
-directory with `--out` and keep the committed file. Then replace the
-hand-written `TokenSent` fixture as described below. Send the full output to the CTO team before the bridge is
-tested for real.
+USDT are registered both ways and both have a bridge fee set.
+
+The optional command writes `metadata-394.json` for spec 394 in the new
+temporary directory. Keep the committed capture of block 149531, which
+includes v14, v15 and v16 (#101). Running `--write` without `--out` can
+overwrite that fixture. Check the event layout with
+[test/chain/bridge394Events.test.ts](../test/chain/bridge394Events.test.ts).
+Share the readiness output privately with the CTO team before live testing.
 
 The first run on 2026-11-09 printed "registered but does not map back; NOT
 READY" for both tokens. That was the check misreading storage, not the
@@ -93,8 +100,8 @@ out, set by governance and read live at every review. The app shows it as
 tUSDT balance to cover amount + 1 tUSDT + the token minimum, plus PDEX for
 the network fee. Check that the chain takes the fee on top of the amount
 on the build under test (see [Deployment requirements](#deployment-requirements)).
-If the connected account is the fee collector, the fee shows as 0. Moving in, the fee is the Sepolia contract's
-own `feeOf`, shown in that review.
+If the connected account is the fee collector, the fee shows as 0. Moving in,
+the fee is the Sepolia contract's own `feeOf`, shown in that review.
 
 Timeout 0: testnet sends carry timeout 0, which in Hyperbridge means no
 deadline. A transfer cannot expire, is never refunded by timeout, and the

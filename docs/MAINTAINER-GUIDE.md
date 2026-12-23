@@ -518,8 +518,9 @@ Polkadex to Ethereum (move out):
    `evmRecipientProblem`, DECISIONS 186, 192). EIP-55 checksum if mixed case.
 3. Amount: rounded down to what the destination precision can carry
    (`roundDownForDestination`), advisory cap (`capVerdict`), budget
-   including the bridge fee on top (`bridgeBudget`; whether the chain takes it
-   on top or out of the amount is not yet proven, DECISIONS 193).
+   including the bridge fee on top (`bridgeBudget`). The direct testnet
+   samples support this calculation (decision 305). Recheck it for
+   each network and verify the sell batch separately.
 4. Review: `MovePlan` (asset id, `{ Evm: chainId }`, recipient, amount,
    timeout from config, relayer fee, no call data), the call described and
    the fee from `paymentInfo`. `review()` never sends
