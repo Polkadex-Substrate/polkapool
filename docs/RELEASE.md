@@ -765,12 +765,14 @@ with `ssh-keygen -t ed25519` if you have none, with a passphrase):
 cd ~/Projects/Polkadex/polkapool
 git config gpg.format ssh
 git config user.signingkey ~/.ssh/id_ed25519.pub
-printf '%s %s\n' "$(git config user.email)" "$(cat ~/.ssh/id_ed25519.pub)" >> scripts/release/allowed-signers
+printf 'release@polkadex.ee %s\n' "$(cut -d' ' -f1,2 ~/.ssh/id_ed25519.pub)" >> scripts/release/allowed-signers
 git config gpg.ssh.allowedSignersFile "$PWD/scripts/release/allowed-signers"
 git diff scripts/release/allowed-signers
 ```
 
-The diff must show one new line: your email, then your public key. Commit it
+The diff must show one new line: the role address, then the public key with no
+comment. Do not write who holds a key in the file, the commit or the pull
+request: the repository is public. Commit it
 on a branch, have it reviewed and merged into main like any change; the gate
 reads the file as committed in the release commit, never your local copy or
 your git config (the last `git config` line only lets `git tag -v` on your Mac
