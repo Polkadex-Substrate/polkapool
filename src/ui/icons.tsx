@@ -11,15 +11,12 @@ const usdt = new URL('./tokens/usdt.svg?no-inline', import.meta.url).href;
 
 type P = { className?: string };
 
-/** The Polkapool mark: a round pool with two turning arrows (a swap). */
+/** The Polkapool mark (#479): an open pool with one token inside. The favicon and the share images draw the same shape. */
 export function BrandMark({ className }: P) {
   return (
     <svg className={className} viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="9" className="mark-bg" />
-      <path d="M9.5 13.5a7 7 0 0 1 12.2-3.2" fill="none" className="mark-fg" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M22.9 7.6l-0.9 3.6-3.6-0.9" fill="none" className="mark-fg" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M22.5 18.5a7 7 0 0 1-12.2 3.2" fill="none" className="mark-fg" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M9.1 24.4l0.9-3.6 3.6 0.9" fill="none" className="mark-fg" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M21.42 4.63A12.6 12.6 0 1 0 27.6 11.08" fill="none" className="mark-ring" strokeWidth="4.6" strokeLinecap="round" />
+      <circle cx="16" cy="16" r="4.5" className="mark-token" />
     </svg>
   );
 }

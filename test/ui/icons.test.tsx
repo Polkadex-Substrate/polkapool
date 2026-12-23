@@ -45,6 +45,23 @@ describe('brand colours and size', () => {
     const [hi, lo] = [luminance(disc), luminance(glyph)].sort((a, b) => b - a);
     expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(3);
   });
+  // #479: the CEO chose the open pool with a green token. Pink stays for actions, so the mark holds none.
+  const RING = 'M21.42 4.63A12.6 12.6 0 1 0 27.6 11.08';
+  test('the header mark is a white open ring around one green token', () => {
+    const svg = render(<BrandMark />).container.querySelector('svg')!;
+    expect([...svg.children].map(e => [e.tagName.toLowerCase(), e.getAttribute('class')])).toEqual([['path', 'mark-ring'], ['circle', 'mark-token']]);
+    expect(svg.querySelector('path')!.getAttribute('d')).toBe(RING);
+    const css = readFileSync('src/ui/styles.css', 'utf8');
+    expect(css).toMatch(/\.mark-ring \{ stroke: var\(--text\); \}/); expect(css).toMatch(/\.mark-token \{ fill: var\(--success-figure\); \}/);
+    expect(css).not.toMatch(/\.mark-(bg|fg)\b/);
+  });
+  test('the favicon draws the same mark on a dark tile, so it shows on light and dark tabs', () => {
+    const svg = readFileSync('public/favicon.svg', 'utf8');
+    expect(svg).toContain(`d="${RING}"`); expect(svg).toMatch(/<rect [^>]*fill="#191923"/); expect(svg).toMatch(/<circle [^>]*fill="#00E676"/);
+    expect(svg.toLowerCase()).not.toContain('#e6007a');
+    const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
+    for (const colour of ['#ffffff', '#00e676']) expect(contrast(colour, '#191923')).toBeGreaterThanOrEqual(3);
+  });
   test('the header logo mark renders 32 px wide and keeps its square proportion', () => {
     const svg = render(<BrandMark className="brand-mark" />).container.querySelector('svg')!;
     expect(svg.getAttribute('width')).toBe('32');

@@ -18,6 +18,7 @@ import { noDeliveryDeadline } from '../../config/networks.ts';
 import { SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
+import { polkadexTxUrl } from '../../ui/explorerLinks.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
 import { focusFirst } from '../../ui/focusFallback.ts';
@@ -136,7 +137,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   const sourceUrl = r.hash && isTxReference(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
-      : svc.net.explorer.extrinsicUrl?.replace('{hash}', r.hash)
+      : polkadexTxUrl(svc.net, r.hash)
     : null;
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
   // A saved window of 0 is no timeout (runtime 394 testnet): no expiry and no refund path; say what to do instead.
@@ -182,7 +183,8 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       // Older records keep their reviewed window. Link to the Help topic available on this network.
       ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
       : now - r.created > 3600_000
-      ? <p className="muted">{t(foreign ? 'move.untrackedDelay' : 'move.delayed')}</p>
+      // With no deadline, the paragraph below already covers a delay.
+      ? (foreign || !noDeadline) && <p className="muted">{t(foreign ? 'move.untrackedDelay' : 'move.delayed')}</p>
       : !foreign && <p className="muted">{t(r.form.direction === 'out' ? 'move.waitOut' : 'move.waitIn')}{!noDeadline && ` ${t('move.trackingResumes')}`}</p>)}
     {r.state === 'delivery' && noDeadline && <>
       <p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link>

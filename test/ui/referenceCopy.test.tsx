@@ -86,7 +86,7 @@ test.each(['hash', 'record', 'network'] as const)('changing the %s clears comple
 test('a configured explorer link also keeps the exact reference available to copy', async () => {
   const p = tracker(), write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   p.props.net = { ...TESTNET, explorer: { ...TESTNET.explorer, extrinsicUrl: 'https://explorer.example/tx/{hash}' } }; p.rerender();
-  expect(screen.getByRole('link', { name: 'Check this reference on the network' }).getAttribute('href')).toBe(`https://explorer.example/tx/${HASH}`);
+  expect(screen.getByRole('link', { name: 'Check this reference on the network (opens in a new tab)' }).getAttribute('href')).toBe(`https://explorer.example/tx/${HASH}`);
   await act(async () => { fireEvent.click(button()); });
   expect(write).toHaveBeenCalledExactlyOnceWith(HASH); expect(p.props.onAgain).not.toHaveBeenCalled();
 });

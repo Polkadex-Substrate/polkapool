@@ -44,8 +44,8 @@ export type TxEvent =
   | { type: 'thrown'; failure: TxFailure }
   | { type: 'sendUnknown' }
   | { type: 'pool'; status: PoolStatus; detail?: string }
-  | { type: 'inBlock'; blockHash: string; outcome: TxOutcome }
-  | { type: 'finalized'; blockHash: string; outcome: TxOutcome }
+  | { type: 'inBlock'; blockHash: string; blockNumber?: number; outcome: TxOutcome }
+  | { type: 'finalized'; blockHash: string; blockNumber?: number; outcome: TxOutcome }
   | { type: 'eraExpired' }
   | { type: 'disconnected' }
   | { type: 'recheck'; result: { found: true; finalized: boolean; blockHash: string; outcome: TxOutcome } | { found: false; eraExpired: boolean } };
@@ -67,6 +67,9 @@ export const initialTx = (): TxState => ({ name: 'built' });
  * most once every this many heads (audit MON-7).
  */
 export const SETTLE_EVERY_BLOCKS = 10;
+
+/** A result read from a final block: that block can no longer be replaced. */
+export const isFinal = (name: TxStateName): boolean => name === 'finalized' || name === 'failed';
 
 export function isTerminal(s: TxState): boolean {
   return TERMINAL_STATES.includes(s.name);

@@ -266,15 +266,23 @@ the last 72 hours (`--relayer-hours` from 1 to 720 widens or narrows it):
   (the read the app makes) says whether it was delivered, and a search in
   halves over final blocks finds the block, time and relayer.
 
-For each direction it prints the last delivered message (sent block and
-time, arrival block and time, minutes taken, relayer), the newest message if
-it is not delivered yet, and one verdict: RUNNING (a delivery was seen and
-nothing has waited over 60 minutes, and the last delivery is at most 24
-hours old; `--relayer-max-age-hours` from 1 to 720 changes that), WAITING
-(the newest message has waited over 60 minutes), NOT OBSERVED (no delivery in
-the window, or the last one is older than the maximum age) or UNREADABLE (the
-node did not have the data, for example a node that keeps no old state). A
-live leg needs RUNNING for its own direction. For anything else the script
+For each direction the [relayer check](../scripts/spikes/lib/relayer.ts)
+reports the last delivery, the newest request if still pending, and one
+verdict. Read the conditions in order.
+
+| Verdict | First matching condition |
+| --- | --- |
+| UNREADABLE | A required chain read failed. |
+| NOT OBSERVED | No delivery was found in the window. |
+| WAITING | The newest request is still pending after more than 60 minutes. |
+| NOT OBSERVED | The last delivery is too old (default 24 hours, set by `--relayer-max-age-hours` from 1 to 720). If the arrival time is unknown, the check uses the send time. |
+| RUNNING | The last delivery is recent enough and the newest request is delivered or has waited at most 60 minutes. |
+
+The scan stops at the first delivery it finds going back from the newest
+request. A newer success can hide an older pending request. To verify
+[recovery](#cancelled-sepolia-delivery), look up the original commitment.
+
+A live leg needs RUNNING for its own direction. For anything else the script
 says how to check by hand (the Sepolia host contract's recent
 `PostRequestHandled` events on Sepolia Etherscan, the Polkadex explorer's
 `ismp.PostRequestHandled` and `hyperFungibleToken.TokenReceived` events, and
@@ -551,11 +559,14 @@ gas pricing.
   decodes `TokenSent` and `BridgeFeePaid` using the recorded 394 metadata
   (decision 193). This checks the fields. Confirm fee placement from
   balances and receipts.
-- **One-approval sell.** `sellAsOneApproval` stays off. Direct transfers
-  cannot qualify a swap and send in one batch. A successful authorized
-  live batch test must reconcile the swap output, amount sent, move fee,
-  leftover and destination receipt. Keep the [CEO decision on #105](https://github.com/Polkadex-Substrate/polkapool/issues/105)
-  separate from the evidence. Mainnet needs its own evidence.
+- **Testnet sell.** The [decision on #105](https://github.com/Polkadex-Substrate/polkapool/issues/105#issuecomment-7975420633)
+  keeps the swap and move in two steps. `sellAsOneApproval` stays off.
+  The two PDEX directions still need separate decisions after recovery
+  checks and evidence of PDEX delivery into Polkadex. Direct transfers
+  cannot qualify a combined sell. Any future proposal to enable it needs
+  a separately authorized live batch test that reconciles the swap output,
+  amount sent, move fee, leftover and destination receipt. Mainnet needs
+  its own evidence.
 
 Runtime/contract reference: the node's
 [HFT pallet](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/vendor/pallet-hyper-fungible-token/src/lib.rs),
@@ -632,7 +643,8 @@ than the displayed move fee and small enough to test comfortably.
   Hyperbridge 0 means no timeout: the transfer cannot expire and is never
   refunded by timeout. The review should show "Time limit" and "None. This
   move cannot expire." It should say funds are not returned automatically if never
-  delivered. A move left waiting (stop the relayer, or check one that is slow)
+  delivered. Use a slow move already in progress or a fixture. Leave
+  the running relayer alone. While the receipt is missing, the move
   stays "Sent. We still need the receiving network to confirm that the funds
   arrived." with the no-deadline note, the support code and a link to Help,
   "A transfer has not arrived: what to do", however long it waits. It never
@@ -667,6 +679,31 @@ than the displayed move fee and small enough to test comfortably.
 - Navigate away during either local swap leg, then return or reload. The
   saved checkpoint must retain late hashes and prevent repeating a delivered
   inbound swap. Changing accounts must invalidate recovered proceeds.
+
+### Cancelled Sepolia delivery
+
+Follow the [testnet recovery request on #104](https://github.com/Polkadex-Substrate/polkapool/issues/104#issuecomment-7975418105).
+Here the source move reached Hyperbridge but the relayer's delivery batch
+was cancelled. The user's move is still pending. Do not repeat it. This
+is separate from a rejected wallet prompt or a one-approval sell.
+
+1. Use an existing testnet case or a controlled test if cancellation
+   cannot be reproduced safely. Record the build, test type and UTC times.
+   Keep the commitment, receipts and operator logs in private evidence.
+2. Follow the original commitment through automatic recovery. Verify the
+   rescan covers the Hyperbridge leg without manual intervention. Check
+   for one final destination receipt and one matching credit. Record time
+   from cancellation to delivery and total time from the original send.
+3. Include an already delivered request in the test. Check the submission
+   log for zero repeat sends. A single credit alone cannot prove that.
+4. In a test, leave one request pending for over 60 minutes and let a newer
+   one arrive. Verify the alert for the older request. Simulate a failed
+   rescan and record how the failure is surfaced, whether the request
+   remains pending and what retry or escalation follows.
+
+Report a redacted result for each check on #104. Label simulated results
+separately from live evidence. Record which recovery mechanism is proposed
+for mainnet. Any mainnet change needs separate approval.
 
 ## Manual recovery of an expired transfer
 
@@ -729,8 +766,8 @@ to a spec 393 fixture, check for "Needs the next network upgrade. Not open yet."
   tracker for both legs (Now, Next, Done, Did not complete). Reload during
   each leg and check that the move resumes from its record and the swap
   from its checkpoint.
-- **Sell as one approval** (flag `sellAsOneApproval`, off on every network
-  pending the checks and decision in Deployment requirements). Needs
+- **Sell as one approval** (fixtures only, `sellAsOneApproval` is off
+  on every network). The simulated path needs
   the flag, `routeSell`, `utility` and `hyperFungibleToken` in the runtime and
   release 394. Check: the review shows PDEX sold, what arrives on Sepolia, what
   stays as USDT at the current price, the price protection and the fees; one

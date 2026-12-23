@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { t, tKey, type CopyKey } from '../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
-import type { TxNote, TxState } from '../core/lifecycle/txMachine.ts';
+import { isFinal, type TxNote, type TxState } from '../core/lifecycle/txMachine.ts';
+import { polkadexTxUrl } from './explorerLinks.ts';
 import { txLine, txSucceeded } from '../core/swap/txView.ts';
 import { trackerSteps } from '../features/swap/view.ts';
 import { limitVars } from '../features/swap/format.ts';
@@ -37,6 +38,8 @@ export function TxProgress(p: {
   retracted: boolean;
   supportCode: string;
   txHash: string | null;
+  /** The number of the block that holds the transaction, when known. */
+  blockNumber?: number | undefined;
   vars: Record<string, string>;
   /** Overrides for the lifecycle's own copy keys (a pool change is not "this swap"). */
   keyOverrides?: Readonly<Record<string, CopyKey>>;
@@ -52,7 +55,8 @@ export function TxProgress(p: {
   // control the user is operating while the transaction settles.
   useEffect(() => { if (terminalOrDone && document.activeElement === document.body) heading.current?.focus(); }, [terminalOrDone]);
   const key = (k: string): string => p.keyOverrides?.[k] ?? k;
-  const explorer = p.net.explorer.extrinsicUrl && p.txHash ? p.net.explorer.extrinsicUrl.replace('{hash}', p.txHash) : null;
+  // Only a final block is named: one that is not final can still be replaced.
+  const explorer = polkadexTxUrl(p.net, p.txHash, isFinal(p.state.name) ? p.blockNumber : undefined);
   const steps = trackerSteps(p.state);
   const vars = { ...limitVars(p.net), ...p.vars };
   const secondKey = line.secondKey === 'err.overflow.second' && (!p.vars.limit?.trim() || p.vars.limit === t('value.unknown'))
@@ -80,7 +84,7 @@ export function TxProgress(p: {
         {p.result}
       </div>
       <p className="muted small">{t('activity.supportCode', { code: p.supportCode })}</p>
-      {explorer && <p><a className="link" href={explorer} target="_blank" rel="noopener noreferrer">{t('swap.viewRecord')}</a></p>}
+      {explorer && <p><a className="link" href={explorer} target="_blank" rel="noopener noreferrer">{t('swap.viewRecord')} <span className="sr-only">{t('shell.newTab')}</span></a></p>}
       {p.txHash && (
         <div className="record">
           <span className="record-label">{t('details.txHash')}</span>

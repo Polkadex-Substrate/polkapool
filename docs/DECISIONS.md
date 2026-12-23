@@ -4308,3 +4308,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     The one-approval sell stays off pending live batch verification and
     [#105](https://github.com/Polkadex-Substrate/polkapool/issues/105).
     This evidence grants no route or mainnet approval.
+
+306. **Explorer links name the final block and stay on one network (#123).**
+    The public explorer finds a transaction by block number and hash
+    (`/tx/<block>/<hash>`); a hash alone opens an error page. The app
+    keeps the including block's number beside its hash and links a
+    transaction only once that block is final. Swap, Pool, Activity and
+    the wallet menu link on mainnet. The public explorer is mainnet only,
+    so testnet templates stay unset and the config check refuses one that
+    names the mainnet explorer. Copying the reference works everywhere.
+
+    A move from Polkadex to Ethereum does not store its source block, so
+    it keeps the copy action until that block is recorded.
