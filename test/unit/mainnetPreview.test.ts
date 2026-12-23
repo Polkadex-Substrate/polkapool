@@ -51,7 +51,9 @@ describe('the preview build', () => {
     const main = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, ''));
     expect(c.name).toBe('polkapool-mainnet-placeholder');
     expect(c.env).toBeUndefined();
-    expect(c.routes).toEqual(main.env.mainnet.routes);
+    // The hostname is attached in the dashboard. A route here would make every deploy write it, which the token of one
+    // Worker may not do, and an old run could take the hostname back after the launch.
+    expect(c.name && 'routes' in c, 'no routes').toBe(false);
     expect(c.kv_namespaces).toEqual(main.env.mainnet.kv_namespaces);
     expect(c.observability).toEqual(main.env.mainnet.observability);
     for (const k of ['main', 'compatibility_date', 'compatibility_flags', 'workers_dev', 'preview_urls']) expect(c[k]).toEqual(main[k]);
