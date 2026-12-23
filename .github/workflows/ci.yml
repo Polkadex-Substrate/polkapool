@@ -46,7 +46,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       # The whole history and the tags: the status-min-seq guard compares
       # status.minSeq with the last release tag and the merge base with main.

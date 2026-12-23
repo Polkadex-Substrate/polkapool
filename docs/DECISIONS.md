@@ -4342,7 +4342,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     change: they still block the launch. The preview has its own Worker file,
     so release fingerprints stay the same. GitHub deploys it on every push to
     `main`, after the full checks and without an approval, because it can move
-    no funds. Its token reaches only the preview Worker, so
+    no funds. Its token can deploy code only to the preview
+    Worker (that code could still bind the account's storage), so
     `deploy-preview.yml` is the one other workflow that may hold a deploy
     token. What remains: a bad merge to `main` would reach this address
     without a second look. Testnet and the launch keep their approvals. Swaps on mainnet cannot be tried yet: the USDT asset, the

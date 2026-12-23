@@ -1194,9 +1194,10 @@ after the same checks as CI. Set it up once, before the first merge:
 1. Cloudflare, Manage Account, Account API Tokens: a token named
    `polkapool-deploy-preview-github`, scope Specified Workers,
    `polkapool-mainnet-placeholder` only, role Editor, 90 days. Nothing else.
-   The hostname is already on that Worker, so no zone permission should be
-   needed. If the first run names a missing one, add only that and note it
-   here.
+   The hostname is attached to that Worker in the dashboard, and
+   `wrangler.preview.jsonc` leaves it alone. Never give this token a zone
+   permission. It can deploy code only to this Worker, but that code could
+   bind the account's KV, R2 and D1, so keep it as carefully as the others.
 2. GitHub, Settings, Environments, New environment, `mainnet-preview`:
    deployment branches `main` only, no reviewer, administrators may not
    bypass. Secret `CLOUDFLARE_API_TOKEN_PREVIEW`: that token. Variable
@@ -1207,6 +1208,8 @@ after the same checks as CI. Set it up once, before the first merge:
 Do not use Cloudflare's own Git builds here. The token they make can change
 every Worker of the account, and they do not wait for the checks.
 
+- **Do not re-run an old run.** It deploys that old commit. Push to `main`, or
+  re-run the newest one.
 - **It stops by itself.** The build refuses once a mainnet feature is on or a
   bridge is configured, so it can never open trading. The last good preview
   then stays live.

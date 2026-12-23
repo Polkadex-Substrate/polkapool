@@ -7,9 +7,9 @@
 # the preview, which refuses itself once the mainnet config could trade.
 # deploy holds the token: it installs wrangler alone
 # (scripts/release/install-deploy-tools.sh), builds nothing, uploads, and
-# checks the live commit. The token can change only the Worker
-# polkapool-mainnet-placeholder, never testnet, the launch Worker or another
-# project.
+# checks the live commit. The token can deploy code only to the
+# Worker polkapool-mainnet-placeholder. That code could still bind the
+# account's KV, R2 and D1, so keep the token as carefully as the others.
 name: deploy-preview
 
 on:

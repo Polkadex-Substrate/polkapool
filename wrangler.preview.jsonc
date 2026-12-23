@@ -24,6 +24,6 @@
     { "name": "FEEDBACK_GLOBAL_LIMIT", "namespace_id": "9707", "simple": { "limit": 10, "period": 60 } }
   ],
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
-  "routes": [{ "pattern": "swap.polkadex.ee", "custom_domain": true }],
+  // No "routes": the hostname is attached to this Worker in the dashboard and no deploy touches it.
   "kv_namespaces": [{ "binding": "STATUS", "id": "216d42e8a57848fba0e7a885f57a278e" }]
 }
