@@ -813,7 +813,8 @@ export function sepoliaHistory(evm, bridge) {
       const logs = await evm.rpc('eth_getLogs', [{ address: [bridge.tokens.USDT, bridge.tokens.PDEX], topics: [SENT_TOPIC], fromBlock: tag(from), toBlock: tag(to) }]);
       return logs.flatMap((l) => {
         const d = relayer.sentData(String(l.data));
-        return d && d.dest === bridge.stateMachine ? [{ block: Number(BigInt(l.blockNumber)), tx: String(l.transactionHash), commitment: d.commitment }] : [];
+        if (d === null) throw new Error(`the Sent log in Sepolia transaction ${l.transactionHash} could not be decoded`);
+        return d.dest === bridge.stateMachine ? [{ block: Number(BigInt(l.blockNumber)), tx: String(l.transactionHash), commitment: d.commitment }] : [];
       });
     },
     delivered: (commitment) => evm.delivered(commitment),
