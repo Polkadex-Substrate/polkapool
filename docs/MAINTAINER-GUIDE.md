@@ -780,9 +780,12 @@ after reviewing the desktop and phone layouts.
 
 Sprint 4 screens 7 and 8 use simulated changes to the bridge fee and a
 failed route read. Check the error in the review sheet and on the form at
-both widths. With both suites enabled, two cases still use `test.fixme`.
-Sprint 4 screens 10 and 29 need a changing transfer with a screen reader
-or a custom review window. Sprint 5 screen 11 uses simulated route reads
+both widths. Screen 10 shows Latest move before and after a simulated
+receipt. Keep the screen reader check open until someone hears the status
+change and records the result. With both suites enabled, only Sprint 4
+screen 29 still uses `test.fixme`. It requires a custom review window.
+
+Sprint 5 screen 11 uses simulated route reads
 to check keyboard focus on review and after Back. Screen 14 uses a saved
 checkpoint and two fixture accounts. Screen 15 uses a simulated arrival
 to show the Swap heading under Buy. Track live evidence separately.
