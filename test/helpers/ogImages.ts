@@ -22,18 +22,18 @@ const LINE = {
 
 export const DRAWN: Readonly<Record<'testnet' | 'mainnet', Readonly<Record<string, Drawn>>>> = {
   mainnet: {
-    swap: { sha256: '729ae3076a09e7d2544471230bd4719d4366bc1ca86ed5d5b1680d581020ecec', text: { ...MAINNET, name: 'Swap', line: LINE.swap, picture: 'a PDEX to USDT swap' } },
-    pool: { sha256: 'd0b0e8bf8c5c42c21024d968d7e86288cce495a44ac30fe1a4566c79c7a5d6cf', text: { ...MAINNET, name: 'Pool', line: LINE.pool, picture: 'the PDEX and USDT pool and its share bar' } },
-    activity: { sha256: 'a9bb6ee03a28007ba1583351820d85712bbadf94e55a26ce6a6c383eb7f8720e', text: { ...MAINNET, name: 'Activity', line: LINE.activity, picture: 'a list of swaps and pool changes' } },
-    status: { sha256: '695c1e74c13039f88a08b8df8fb306869377ac2b273e3c2508a69b5cc2b00f52', text: { ...MAINNET, name: 'Status', line: LINE.status, picture: 'the Connection, Price checks, New swaps and Pool rows' } },
-    help: { sha256: '5660aa718879933b1b73f5326a8431ea154520a24b49149120b1c275cf10dbb8', text: { ...MAINNET, name: 'Help', line: LINE.help, picture: 'a question mark over a list of help topics' } },
+    swap: { sha256: 'eb7cd7cc2a013bea0b68c3488258b4ea03dab827f02653e683103e48d419077e', text: { ...MAINNET, name: 'Swap', line: LINE.swap, picture: 'a PDEX to USDT swap' } },
+    pool: { sha256: 'dad28d209ff83df1320e06988fc7f81117f138a80eb97c409211a2c3a884dc71', text: { ...MAINNET, name: 'Pool', line: LINE.pool, picture: 'the PDEX and USDT pool and its share bar' } },
+    activity: { sha256: '30688afee4e43a9699a1d4b6317c7e6550f4e79b3e495e1ad40718e9c39dd4bb', text: { ...MAINNET, name: 'Activity', line: LINE.activity, picture: 'a list of swaps and pool changes' } },
+    status: { sha256: '3eb47143c7567d0c82d448452f12397bbb68b5191804d58947cdd389fa731992', text: { ...MAINNET, name: 'Status', line: LINE.status, picture: 'the Connection, Price checks, New swaps and Pool rows' } },
+    help: { sha256: '4f811d9291f91ab3c55b2e54758492805a1d95a8b179aac269882914750ee51d', text: { ...MAINNET, name: 'Help', line: LINE.help, picture: 'a question mark over a list of help topics' } },
   },
   testnet: {
-    swap: { sha256: '1a91cb3ec6951dd60d3c30f527ca70cfd49628bd5922fe7b7f37bdb8532561b6', text: { ...TESTNET, name: 'Swap', line: LINE.swap, picture: 'a PDEX to tUSDT swap' } },
-    pool: { sha256: '61fca45bae0f305d8cedb4968ca6316c3c9e8eb8d3ca588fc0cdeb9ad806e554', text: { ...TESTNET, name: 'Pool', line: LINE.pool, picture: 'the PDEX and tUSDT pool and its share bar' } },
-    activity: { sha256: 'fd247c568c18305e1e4c59b9eb73b0746383f733607cf94eead6b063bfebb70d', text: { ...TESTNET, name: 'Activity', line: LINE.activity, picture: 'a list of swaps and pool changes' } },
-    status: { sha256: 'e5e1686b61036a6a773934dead801dbf9f0f87be61e82cee007aecee5baa54de', text: { ...TESTNET, name: 'Status', line: LINE.status, picture: 'the Connection, Price checks, New swaps and Pool rows' } },
-    help: { sha256: 'ea993ce2946636363c9f093ea1516371a6703dea0be98db5c91fd7fa1f268a2b', text: { ...TESTNET, name: 'Help', line: LINE.help, picture: 'a question mark over a list of help topics' } },
-    faucet: { sha256: 'e64927359af7ab30538f69eca6402237ba5c4568dd5fcc8205e1fc4b4706c396', text: { ...TESTNET, name: 'Get test tokens', line: LINE.faucet, picture: 'a drop over the PDEX and tUSDT tokens' } },
+    swap: { sha256: '9637272bc0fd08c8168ecf004d9912bc046f561e93dc6309adb9bd300eaa7c74', text: { ...TESTNET, name: 'Swap', line: LINE.swap, picture: 'a PDEX to tUSDT swap' } },
+    pool: { sha256: '0d5a89be4529dcfc015081868150fcc10e8ab90df56c4f96fcc36d9ed1b53d9f', text: { ...TESTNET, name: 'Pool', line: LINE.pool, picture: 'the PDEX and tUSDT pool and its share bar' } },
+    activity: { sha256: 'e030aff1a98912af6f458b4c795c44634d9e4d71b2fa34552c021043d47d3e02', text: { ...TESTNET, name: 'Activity', line: LINE.activity, picture: 'a list of swaps and pool changes' } },
+    status: { sha256: '2b6f5abefb00e88b81681a271d6c51017527ae7fc25545d0083e7c038f6f57b8', text: { ...TESTNET, name: 'Status', line: LINE.status, picture: 'the Connection, Price checks, New swaps and Pool rows' } },
+    help: { sha256: '996f9aa662559913cb4c706dc8dc8580a83dc6775a3f7c84a3bd312a9c26bf8e', text: { ...TESTNET, name: 'Help', line: LINE.help, picture: 'a question mark over a list of help topics' } },
+    faucet: { sha256: 'eca24218d9dde7bccb902430861d2340854480fbeeacd56f00062f600f943698', text: { ...TESTNET, name: 'Get test tokens', line: LINE.faucet, picture: 'a drop over the PDEX and tUSDT tokens' } },
   },
 };
