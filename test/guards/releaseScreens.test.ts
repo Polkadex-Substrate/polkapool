@@ -111,6 +111,7 @@ const fixture = (kind: string) => {
       expect(r.status, r.stderr).toBe(0);
       expect(index()).toMatchObject({ commit: sha, passed: 51 });
       expect(index().pending.map((x: { id: string }) => x.id).sort()).toEqual([...live].sort());
+      expect(index().manual).toEqual([{ id: '4/10', check: 'Verify the spoken status change with a screen reader.' }]);
       expect(index().images).toHaveLength(234);
       expect(index().images[0].sha256).toMatch(/^[0-9a-f]{64}$/);
     } else {
