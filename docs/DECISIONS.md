@@ -4325,7 +4325,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     It stopped at the newest delivered message and followed at most five, so
     a later delivery could hide one the relayer had dropped, as on #104. Now
     any message waiting over 60 minutes makes the direction WAITING, and the
-    lines name the oldest one. More than 50 messages, or 100 blocks with
-    requests, in the window is UNREADABLE and never a pass. This replaces
-    the "newest message" rule of the earlier relayer check decision. A message
-    older than the window is still not seen. The app does not change.
+    lines name the oldest one. A counted request with no matching event, a
+    Sent log that cannot be decoded, more than 50 messages or 100 blocks with
+    requests, or reads past the shared 420 second limit are UNREADABLE and
+    never a pass. This replaces the "newest message" rule of the earlier
+    relayer check decision. The daily check looks back 336 hours. A message
+    older than that is not seen. A busy window can run out of time, which
+    fails the day rather than passing it. The app does not change.

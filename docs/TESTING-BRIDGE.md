@@ -272,15 +272,16 @@ newest and the oldest request still pending, and one verdict. Read the condition
 
 | Verdict | First matching condition |
 | --- | --- |
-| UNREADABLE | A required chain read failed, or the window holds more requests than the check can follow. |
+| UNREADABLE | A required chain read failed, a request has no matching event, the time limit passed, or the window holds more requests than the check can follow. |
 | NOT OBSERVED | No delivery was found in the window. |
 | WAITING | Any request in the window is still pending after more than 60 minutes. |
 | NOT OBSERVED | The last delivery is too old (default 24 hours, set by `--relayer-max-age-hours` from 1 to 720). If the arrival time is unknown, the check uses the send time. |
 | RUNNING | The last delivery is recent enough and every request in the window is delivered or has waited at most 60 minutes. |
 
 A newer success does not hide an older pending request (decision 307). A
-request older than the window (72 hours by default) is not seen, so find the
-cause of a WAITING day before you count the next PASS. To verify
+request older than the window is not seen. The window is 72 hours by default
+and 336 hours (14 days) in the daily check, so find the cause of a WAITING
+day and confirm the delivery. To verify
 [recovery](#cancelled-sepolia-delivery), look up the original commitment.
 
 A live leg needs RUNNING for its own direction. For anything else the script
