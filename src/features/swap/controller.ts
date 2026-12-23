@@ -814,6 +814,8 @@ export class SwapController {
     if (v.outcome.ok === null) return;
     update((t) => {
       const state = txStep(t.state, { type: 'recheck', result: { found: true, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } });
+      // The result is already final in another block: this answer is about a block the chain dropped (#123).
+      if (state.ignored && v.blockHash !== t.state.blockHash) return t;
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
       const amounts = { ...t.record.amounts };
       const result = v.swap ? swapResult({ requested: { from: t.plan.path[0], to: t.plan.path[1] }, executed: v.swap }) : t.result;

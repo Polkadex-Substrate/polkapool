@@ -740,6 +740,8 @@ export class PoolController {
     if (v.outcome.ok === null) return;
     update((t) => {
       const state = txStep(t.state, { type: 'recheck', result: { found: true, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } });
+      // The result is already final in another block: this answer is about a block the chain dropped (#123).
+      if (state.ignored && v.blockHash !== t.state.blockHash) return t;
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
       const t2 = v.liquidity ? withResult(t, poolResult(requested, v.liquidity)) : t;
       const amounts = { ...t2.record.amounts };

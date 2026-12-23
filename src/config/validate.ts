@@ -93,9 +93,10 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     const url = c.explorer[key];
     if (url === null) continue;
     try {
-      const u = new URL(url);
+      const u = new URL(url), isPublic = u.host === new URL(POLKADEX_EXPLORER_URL).host;
       if (u.protocol !== 'https:') out.push(`explorer.${key} must be https://`);
-      if (c.isTestnet && u.host === new URL(POLKADEX_EXPLORER_URL).host) out.push(`explorer.${key} points a testnet at the mainnet explorer`);
+      if (c.isTestnet && isPublic) out.push(`explorer.${key} points a testnet at the mainnet explorer`);
+      if (isPublic && key === 'extrinsicUrl' && !url.includes('{block}')) out.push('explorer.extrinsicUrl must contain {block} for the public explorer');
     } catch { out.push(`explorer.${key} is not a URL`); }
     if (!url.includes(part)) out.push(`explorer.${key} must contain ${part}`);
   }

@@ -312,7 +312,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
             </button>
           </div>
           {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
-          {accountUrl && <p><a className="link small" href={accountUrl} target="_blank" rel="noopener noreferrer">{t('explorer.viewAccount')} <span className="sr-only">{t('shell.newTab')}</span></a></p>}
+          {accountUrl && <p><a className="link small wallet-explorer" href={accountUrl} target="_blank" rel="noopener noreferrer">{t('explorer.viewAccount')} <span className="sr-only">{t('shell.newTab')}</span></a></p>}
           <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
         </div>
       )}

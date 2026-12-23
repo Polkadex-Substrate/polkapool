@@ -350,7 +350,8 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .wallet-balances .kv dd { margin-left: auto; }
 .wallet-balances .kv a { text-decoration: underline; }
 .wallet-now { overflow-wrap: anywhere; }
-.wallet-refresh { min-height: 44px; }
+.wallet-refresh, .wallet-explorer { min-height: 44px; }
+.wallet-explorer { display: inline-flex; align-items: center; }
 /* Keep the underlying action secondary while the wallet guidance is open. */
 body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-danger), .btn-accent:not(:disabled):not([aria-disabled="true"])) {
   background: var(--surface-2); color: var(--text); border-color: var(--violet-border);

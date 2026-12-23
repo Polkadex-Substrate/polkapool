@@ -42,7 +42,8 @@ export interface ActivityLeg {
 export function legInBlock(leg: ActivityLeg, blockHash: string | undefined, e: { type: string; blockHash?: string; blockNumber?: number }): ActivityLeg {
   if (!blockHash || !isTxReference(blockHash)) return leg;
   const { blockNumber: before, ...rest } = leg;
-  const number = e.blockHash === blockHash ? e.blockNumber : leg.blockHash === blockHash ? before : undefined;
+  // An event without a block (a lost connection) leaves the leg in the block it already names.
+  const number = e.blockHash === blockHash ? e.blockNumber : before;
   return { ...rest, blockHash, ...(number === undefined ? {} : { blockNumber: number }) };
 }
 

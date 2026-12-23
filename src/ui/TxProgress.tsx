@@ -84,7 +84,7 @@ export function TxProgress(p: {
         {p.result}
       </div>
       <p className="muted small">{t('activity.supportCode', { code: p.supportCode })}</p>
-      {explorer && <p><a className="link" href={explorer} target="_blank" rel="noopener noreferrer">{t('swap.viewRecord')}</a></p>}
+      {explorer && <p><a className="link" href={explorer} target="_blank" rel="noopener noreferrer">{t('swap.viewRecord')} <span className="sr-only">{t('shell.newTab')}</span></a></p>}
       {p.txHash && (
         <div className="record">
           <span className="record-label">{t('details.txHash')}</span>
