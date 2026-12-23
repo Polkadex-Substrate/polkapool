@@ -18,6 +18,7 @@ import { noDeliveryDeadline } from '../../config/networks.ts';
 import { SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
+import { polkadexTxUrl } from '../../ui/explorerLinks.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
 import { focusFirst } from '../../ui/focusFallback.ts';
@@ -136,7 +137,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   const sourceUrl = r.hash && isTxReference(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
-      : svc.net.explorer.extrinsicUrl?.replace('{hash}', r.hash)
+      : polkadexTxUrl(svc.net, r.hash)
     : null;
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
   // A saved window of 0 is no timeout (runtime 394 testnet): no expiry and no refund path; say what to do instead.

@@ -61,7 +61,7 @@ export function PoolTxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; s
   return (
     <TxProgress
       net={net} title={t(add ? 'pool.tx.titleAdd' : 'pool.tx.titleRemove')} state={tx.state} retracted={tx.retracted}
-      supportCode={tx.record.supportCode} txHash={tx.record.legs[0].txHash ?? null} vars={vars}
+      supportCode={tx.record.supportCode} txHash={tx.record.legs[0].txHash ?? null} blockNumber={tx.record.legs[0].blockNumber} vars={vars}
       keyOverrides={{ 'tx.checkWallet': 'pool.tx.checkWallet', 'err.overflow.main': 'pool.tooLarge' }}
       result={result} againLabel={t('pool.again')} onAgain={onAgain}
     />

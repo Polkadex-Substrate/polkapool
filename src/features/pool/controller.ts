@@ -29,7 +29,7 @@ import type { AssetKindJson } from '../../core/encoding/assetKind.ts';
 import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
 import { integrityVerdict, quoteDeviationBps, type IntegrityVerdict } from '../../core/quotes/integrity.ts';
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
-import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
+import { legInBlock, supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
 import {
   poolPresign, poolResult, shareAfterBps, type LiquidityPlan, type PoolSide, type PoolState,
@@ -662,7 +662,7 @@ export class PoolController {
         ? { ...next, failure: { code: refusal.code } } : next;
       const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
-      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && isTxReference(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+      const leg = { ...legInBlock(t.record.legs[0], state.blockHash, e), ...(err ? { error: err } : {}) };
       return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
     });
     this.live = { id, event, settle: () => { void this.settleByHash(id, update, requested, withResult); } };
@@ -740,6 +740,8 @@ export class PoolController {
     if (v.outcome.ok === null) return;
     update((t) => {
       const state = txStep(t.state, { type: 'recheck', result: { found: true, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } });
+      // The result is already final in another block: this answer is about a block the chain dropped (#123).
+      if (state.ignored && v.blockHash !== t.state.blockHash) return t;
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
       const t2 = v.liquidity ? withResult(t, poolResult(requested, v.liquidity)) : t;
       const amounts = { ...t2.record.amounts };
