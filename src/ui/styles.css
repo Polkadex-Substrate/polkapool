@@ -153,8 +153,8 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   border-radius: var(--radius-sm);
 }
 .brand-mark { flex: none; }
-.mark-bg { fill: var(--accent); }
-.mark-fg { stroke: var(--on-accent); }
+.mark-ring { stroke: var(--text); }
+.mark-token { fill: var(--success-figure); }
 
 .tabs {
   display: inline-flex; gap: 2px; padding: 4px;
