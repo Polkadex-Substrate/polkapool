@@ -56,7 +56,10 @@ describe('the look-only mainnet preview', () => {
     expect(screen.queryByText(NOTICE)).not.toBeNull();
     // The notice cannot be closed: the page must never look open.
     expect(screen.queryByRole('button', { name: t('shell.dismissNotice') })).toBeNull();
-    for (const b of document.querySelectorAll<HTMLButtonElement>('#main-content .btn-cta')) if (path === '/' || path === '/pool') expect(b.disabled, b.textContent ?? '').toBe(true);
+    // The page itself has arrived, not its loading card.
+    await waitFor(() => expect(document.querySelector('#main-content')!.textContent).not.toMatch(/Loading/), { timeout: 8000 });
+    const cta = [...document.querySelectorAll<HTMLButtonElement>('#main-content .btn-cta')];
+    if (path === '/' || path === '/pool') { expect(cta).toHaveLength(1); expect(cta[0]!.disabled, cta[0]!.textContent ?? '').toBe(true); }
     expect(document.body.textContent).not.toContain(COPY['shell.configBlocked']);
     expect(m.f.sent).toEqual([]);
     expect(m.signPayload).not.toHaveBeenCalled();

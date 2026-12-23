@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
 import * as validate from '../../src/config/validate.ts';
+import * as headers from '../../scripts/release/lib/headers.ts';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (path: string): string => (existsSync(join(ROOT, path)) ? readFileSync(join(ROOT, path), 'utf8') : '');
@@ -30,6 +31,11 @@ describe('previewProblems', () => {
 });
 
 describe('the preview build', () => {
+  test('search engines are told to skip it; a release never says so', () => {
+    const text = headers.headersFileText as (net: unknown, preview?: boolean) => string;
+    expect(text(MAINNET, true)).toMatch(/^\/\*\n(?: {2}.*\n)* {2}X-Robots-Tag: noindex$/m);
+    for (const net of [MAINNET, TESTNET]) expect(text(net)).not.toContain('X-Robots-Tag');
+  });
   const run = (env: Record<string, string>) => spawnSync('bash', ['-c', '. scripts/release/lib/vite-env.sh; refuse_vite_env build'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, ...env } });
   test('a release build refuses the preview switch, so it cannot reach testnet or the launch', () => {
     const r = run({ MAINNET_PREVIEW: '1' });
