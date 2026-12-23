@@ -28,7 +28,7 @@ async function boot(network: 'polkadex-testnet' | 'polkadex', at: string) {
   const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
   const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   vi.resetModules();
-  for (const [key, value] of Object.entries({ __APP_VERSION__: 'test', __APP_COMMIT__: 'abc', __NETWORK_ID__: network, __POLKADEX_RPC_URL__: '' })) vi.stubGlobal(key, value);
+  for (const [key, value] of Object.entries({ __APP_VERSION__: 'test', __APP_COMMIT__: 'abc', __NETWORK_ID__: network, __POLKADEX_RPC_URL__: '', __MAINNET_PREVIEW__: false })) vi.stubGlobal(key, value);
   await import('../../src/main.tsx');
   return { replace, assign, reload, url: `${window.location.pathname}${window.location.search}${window.location.hash}` };
 }
