@@ -2,12 +2,13 @@
 // Not a regression test: it saves full-page PNGs for the designer when explicitly enabled. Run it on a machine with
 // Chromium:  SPRINT4_SCREENS=1 SCREENS_DIR=<dir> npx playwright test e2e/sprint4-screens.spec.ts
 // Each screen is saved at 1280 px (<n>-<route>-<state>.png) and 390 px (<n>-<route>-<state>-phone.png), dark theme.
-// The remaining fixme cases need a changing transfer with a screen reader or a custom review window.
+// Screen 10 simulates a changing transfer. Verify spoken output separately. Screen 29 needs a custom window.
 import { failWalletChunk, walletChunk } from './support/walletChunk.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
+import { call, word } from '../src/bridge/abi.ts';
 import { COPY, t } from '../src/copy/en.ts';
 import storage from '../test/fixtures/storage-394.json' with { type: 'json' };
 import { activityKey } from '../src/core/activity/activity.ts';
@@ -204,7 +205,53 @@ test.describe('other networks', () => {
       expect(watch.pageErrors).toEqual([]);
     });
   }
-  test('10 across: latest move card, state changing', async () => { test.fixme(true, 'needs a move whose state advances during the run; capture on the testnet build with a screen reader'); });
+  test('10 across: latest move card, state changing', async ({ page, wallet, node, watch }) => {
+    const record = move(wallet.address, { state: 'delivery', timeoutSeconds: 0, commitment: '0x' + 'cd'.repeat(32) });
+    await seedMoves(page, [record]);
+    const bridge = NET.bridge!;
+    let arrived = false;
+    const reads: boolean[] = [];
+    await page.route(new URL(bridge.rpcUrl).href, async route => {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const { method, id, params } = route.request().postDataJSON();
+      if (method === 'eth_chainId') return route.fulfill({ headers, json: { jsonrpc: '2.0', id, result: '0x' + bridge.chainId.toString(16) } });
+      expect(method).toBe('eth_call');
+      expect(params).toEqual([{ to: bridge.host, data: call('requestReceipts(bytes32)', 'cd'.repeat(32)) }, 'finalized']);
+      reads.push(arrived);
+      await route.fulfill({ headers, json: { jsonrpc: '2.0', id, result: '0x' + word(arrived ? 1n : 0n) } });
+    });
+
+    await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+    await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
+    const card = page.locator('.move-progress').filter({ has: page.getByRole('heading', { name: COPY['move.progressTitle'] }) });
+    const status = card.locator('.move-state');
+    await expect.poll(() => reads.includes(false)).toBe(true);
+    await expect(status).toHaveText(COPY['move.state.delivery']);
+    const region = await status.elementHandle();
+    for (const state of ['sent', 'received'] as const) {
+      const message = COPY[state === 'sent' ? 'move.state.delivery' : 'move.state.delivered'];
+      // Let the normal poll discover the receipt without a click, reload or replacement live region.
+      if (state === 'received') arrived = true;
+      await expect(status).toHaveText(message, { timeout: 30_000 });
+      await shoot(page, 10, 'across', state, async () => {
+        await expect(status).toHaveRole('status');
+        await expect(status).toHaveAttribute('aria-live', 'polite');
+        await expect(status).toHaveAttribute('aria-atomic', 'true');
+        expect(await region.evaluate((el, text) => el.isConnected && el.textContent === text, message)).toBe(true);
+        await status.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await expectUncovered(status);
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      });
+    }
+    expect(reads.at(-1)).toBe(true);
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.calls.filter(method => method === 'author_submitExtrinsic' || method === 'author_submitAndWatchExtrinsic')).toEqual([]);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
   test('29 across: review sheet with a 3600 second window', async () => { test.fixme(true, 'needs a live move route and a build whose config sets a 3600 second window (test build)'); });
 });
 
