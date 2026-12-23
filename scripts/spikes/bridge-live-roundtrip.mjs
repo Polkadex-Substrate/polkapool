@@ -834,7 +834,7 @@ export function sepoliaHistory(evm, bridge) {
  * @param {{ directions: readonly ('out' | 'in')[], hours: number, maxAgeHours: number, polkadexBlockMs: number, chainId: number, now: () => number, sleep?: (ms: number) => Promise<void> }} o
  */
 export async function relayerCheck(px, sep, o) {
-  // One Sepolia log scan deadline for both directions, inside the daily runner's 600 s kill (#335 review).
+  // One deadline for every read in both directions, inside the daily runner's 600 s kill (#335 review).
   const w = { hours: o.hours, polkadexBlockMs: o.polkadexBlockMs, chainId: o.chainId, sleep: o.sleep ?? sleep, now: o.now, deadline: o.now() + relayer.RELAYER.scanMs };
   const reports = [await relayer.outboundReport(px, sep, w), await relayer.inboundReport(px, sep, w)];
   const now = o.now(), limits = { maxAgeHours: o.maxAgeHours };

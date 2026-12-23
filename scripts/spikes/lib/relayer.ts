@@ -107,7 +107,7 @@ export function sentData(data: string): { commitment: string; dest: string } | n
   if (words < 5) return null;
   const at = (i: number): bigint => BigInt(`0x${h.slice(i * 64, (i + 1) * 64)}`);
   const offset = at(2);
-  if (offset % 32n !== 0n || offset / 32n + 1n > BigInt(words - 1)) return null;
+  if (offset % 32n !== 0n || offset / 32n > BigInt(words - 1)) return null;
   const start = Number(offset / 32n), length = at(start);
   if (length > BigInt((words - start - 1) * 32)) return null;
   const bytes = h.slice((start + 1) * 64, (start + 1) * 64 + Number(length) * 2);
@@ -223,7 +223,7 @@ export async function outboundReport(px: PolkadexHistory, sep: SepoliaHistory, w
       inTime(s);
       if (step >= steps) throw tooMany(`${steps} blocks with requests`);
       const want = target;
-      const n = await firstHolding(low + 1, high, async (k) => (await px.nonce(await px.block(k))) >= want);
+      const n = await firstHolding(low + 1, high, async (k) => { inTime(s); return (await px.nonce(await px.block(k))) >= want; });
       const b = await px.block(n);
       const reqs = (await px.requests(b)).filter((r) => r.nonce < want).sort((x, y) => (x.nonce > y.nonce ? -1 : 1));
       // The count says these requests exist: one without its event could be a stuck one, so it is never passed over (#157).
@@ -277,7 +277,7 @@ export async function inboundReport(px: PolkadexHistory, sep: SepoliaHistory, w:
     if (last) {
       const pxLow = Math.max(0, fin.number - blocksIn(w.hours, w.polkadexBlockMs));
       if (!(await px.received(await px.block(pxLow), last.commitment))) {
-        const n = await firstHolding(pxLow + 1, fin.number, async (k) => px.received(await px.block(k), last.commitment));
+        const n = await firstHolding(pxLow + 1, fin.number, async (k) => { inTime(s); return px.received(await px.block(k), last.commitment); });
         const b = await px.block(n);
         last.arrival = { block: n, time: await px.time(b), relayer: await px.relayerOf(b, last.commitment), ref: b.hash };
       }
