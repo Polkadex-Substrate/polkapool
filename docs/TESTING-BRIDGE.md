@@ -267,19 +267,20 @@ the last 72 hours (`--relayer-hours` from 1 to 720 widens or narrows it):
   halves over final blocks finds the block, time and relayer.
 
 For each direction the [relayer check](../scripts/spikes/lib/relayer.ts)
-reports the last delivery, the newest request if still pending, and one
-verdict. Read the conditions in order.
+follows every request in the window. It reports the last delivery, the
+newest and the oldest request still pending, and one verdict. Read the conditions in order.
 
 | Verdict | First matching condition |
 | --- | --- |
-| UNREADABLE | A required chain read failed. |
+| UNREADABLE | A required chain read failed, or the window holds more requests than the check can follow. |
 | NOT OBSERVED | No delivery was found in the window. |
-| WAITING | The newest request is still pending after more than 60 minutes. |
+| WAITING | Any request in the window is still pending after more than 60 minutes. |
 | NOT OBSERVED | The last delivery is too old (default 24 hours, set by `--relayer-max-age-hours` from 1 to 720). If the arrival time is unknown, the check uses the send time. |
-| RUNNING | The last delivery is recent enough and the newest request is delivered or has waited at most 60 minutes. |
+| RUNNING | The last delivery is recent enough and every request in the window is delivered or has waited at most 60 minutes. |
 
-The scan stops at the first delivery it finds going back from the newest
-request. A newer success can hide an older pending request. To verify
+A newer success does not hide an older pending request (decision 307). A
+request older than the window (72 hours by default) is not seen, so find the
+cause of a WAITING day before you count the next PASS. To verify
 [recovery](#cancelled-sepolia-delivery), look up the original commitment.
 
 A live leg needs RUNNING for its own direction. For anything else the script
@@ -460,7 +461,7 @@ the endpoints as their host only.
 | --- | --- |
 | `readiness.ok`, `readiness.lines` | S7-2: the readiness check's verdict and lines (spec, fees, registrations). |
 | `checks.lines`, `checks.problems` | The chain name, runtime and genesis, the Sepolia chain id, the contracts, the status file and the Relayer check lines; what is wrong now. |
-| `checks.relayer` | Issue #168: per direction, the newest message and the last delivered one, with blocks, times, commitment and relayer. |
+| `checks.relayer` | Issue #168: per direction, the newest message, the last delivered one and the oldest one not delivered, with blocks, times, commitment and relayer. |
 | `checks.live` | Whether a live run was allowed, every reason it was not, and the confirmation it needed. |
 | `checks.keys` | Where the secrets came from: none (dry run with addresses), the environment or the prompt. Never the secrets. |
 | `network.spec`, `network.genesis` | Which runtime and chain the run used. |
