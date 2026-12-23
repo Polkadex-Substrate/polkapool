@@ -50,6 +50,8 @@ export interface PoolControllerDeps {
   session: ChainSession;
   net: Readonly<PolkadexNetworkConfig>;
   configOk: boolean;
+  /** The mainnet preview (docs/RELEASE.md section 11a); absent everywhere else. */
+  lookOnly?: boolean;
   approvalsAllowed: boolean;
   /** The status gate for new deposits ('poolAdd'). Withdrawals never ask it (PRD Appendix A). */
   statusAllowsAdd(): boolean;
@@ -771,6 +773,7 @@ export class PoolController {
     const signing = this.d.session.capabilities().signing;
     const caps = this.d.session.capabilities();
     const base: PoolContext = {
+      lookOnly: this.d.lookOnly === true,
       configOk: this.d.configOk && selfOk,
       approvalsAllowed: this.d.approvalsAllowed,
       signingIssue: signing.ok ? null : signing.reason,

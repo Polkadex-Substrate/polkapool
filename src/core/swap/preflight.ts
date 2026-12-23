@@ -54,6 +54,8 @@ export interface PreflightIssue {
 
 export interface PreflightContext {
   configOk: boolean;
+  /** The mainnet preview: configOk is false on purpose, so the reason says not open yet. */
+  lookOnly?: boolean;
   /** False on a shared path gateway (LLD T16): prices yes, wallet never. */
   approvalsAllowed: boolean;
   signingIssue: string | null;
@@ -162,7 +164,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   });
 
   // 1. Settings, runtime, connection, status: nothing the amount can fix.
-  if (!c.configOk) return result(block('config', 'shell.configBlocked', null));
+  if (!c.configOk) return result(block('config', c.lookOnly ? 'shell.previewClosed' : 'shell.configBlocked', null));
   if (!c.approvalsAllowed) return result(block('approvalsOff', 'shell.pathGateway', null));
   if (c.connection === 'connecting') return result(idle('connecting', 'conn.connecting'));
   if (c.connection === 'offline' || c.connection === 'reconnecting') return result(idle('offline', 'conn.offline'));

@@ -23,16 +23,18 @@ export interface AppProps {
   framed: boolean;
   pathGateway: boolean;
   configOk: boolean;
+  /** The mainnet preview: the app opens and connects with an unfinished config; configOk stays false, so nothing can be approved. */
+  lookOnly?: boolean;
   /** Network, wallet and storage access; tests pass fakes. Defaults to the browser's. */
   factories?: AppServiceFactories;
 }
 
-function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 'framed'>) {
+function Frame({ net, build, pathGateway, configOk, lookOnly = false, factories }: Omit<AppProps, 'framed'>) {
   const f = useMemo(() => factories ?? browserFactories(), [factories]);
   return (
-    <AppServicesProvider net={net} configOk={configOk} approvalsAllowed={!pathGateway} appCommit={build.commit} factories={f}>
+    <AppServicesProvider net={net} configOk={configOk} lookOnly={lookOnly} approvalsAllowed={!pathGateway} appCommit={build.commit} factories={f}>
       <WalletMenuProvider>
-        <Shell net={net} build={build} pathGateway={pathGateway} />
+        <Shell net={net} build={build} pathGateway={pathGateway} lookOnly={lookOnly} />
       </WalletMenuProvider>
     </AppServicesProvider>
   );
@@ -56,7 +58,7 @@ function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
   }, [pathname, net]);
 }
 
-function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories' | 'configOk'>) {
+function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 'factories' | 'configOk'>) {
   const svc = useAppServices()!; // Shell is always inside AppServicesProvider.
   useRoutePresentation(net);
   // #333: reveal focused controls hidden by the sticky bar.
@@ -79,6 +81,8 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
           </button>
         </div>
       )}
+      {/* No close button: the preview must never look open for trading. */}
+      {lookOnly && <div className="strip strip-testnet" role="note"><span className="strip-text">{t('shell.mainnetPreview')}</span></div>}
       {pathGateway && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.pathGateway')}</span></div>}
       <header className="topbar" ref={topbar}>
         <div className="topbar-inner">
@@ -170,7 +174,7 @@ export function appRoutes(rest: Omit<AppProps, 'framed'>): RouteObject[] {
 }
 
 function RoutedApp(rest: Omit<AppProps, 'framed'>) {
-  const router = useMemo(() => createHashRouter(appRoutes(rest)), [rest.net, rest.build, rest.pathGateway, rest.configOk, rest.factories]);
+  const router = useMemo(() => createHashRouter(appRoutes(rest)), [rest.net, rest.build, rest.pathGateway, rest.configOk, rest.lookOnly, rest.factories]);
   return <RouterProvider router={router} />;
 }
 
@@ -182,7 +186,7 @@ export function App(props: AppProps) {
   }
   // Settings that fail validation: render nothing of the app, not even its
   // router, so no swap or pool action can be reached (fail closed).
-  if (!rest.configOk) {
+  if (!rest.configOk && !rest.lookOnly) {
     return <div className="blocked" role="alert">{t('shell.configBlocked')}</div>;
   }
   return <RoutedApp {...rest} />;

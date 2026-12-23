@@ -169,3 +169,19 @@ export function validateNetwork(c: PolkadexNetworkConfig): { ok: boolean; proble
   for (const n of nulls) problems.push(`required value is null: ${n}`);
   return { ok: problems.length === 0, problems };
 }
+
+/**
+ * Why this config may not be shown as the look-only mainnet preview (docs/RELEASE.md section 11a). The preview opens
+ * while mainnet values are still null, so it is refused as soon as the config could start any operation: it can never
+ * stand in for the launch, which validateNetwork alone decides.
+ */
+export function previewProblems(c: PolkadexNetworkConfig): string[] {
+  const problems = validateConfig(c);
+  if (c.isTestnet) problems.push('the look-only preview is for mainnet');
+  const f = c.features;
+  const on = { swap: f.swap, pool: f.pool, moveIn: f.moveIn, moveOut: f.moveOut, routeBuy: f.routeBuy, routeSell: f.routeSell,
+    sellAsOneApproval: f.sellAsOneApproval, selfDeliver: f.selfDeliver, feeInUsdt: f.feeInUsdt.enabled };
+  for (const [name, enabled] of Object.entries(on)) if (enabled) problems.push(`features.${name} is on; the look-only preview needs it off`);
+  if (c.bridge !== null) problems.push('a bridge is configured; the look-only preview needs none');
+  return problems;
+}

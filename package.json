@@ -13,6 +13,7 @@
     "dev": "vite",
     "diagnose": "node --experimental-strip-types scripts/spikes/check-connection.mjs",
     "diagnose:bridge": "node --experimental-strip-types scripts/spikes/check-bridge.mjs",
+    "build:preview": "NETWORK=polkadex MAINNET_PREVIEW=1 npm run build",
     "build": "vite build && node --no-warnings --experimental-strip-types scripts/release/postbuild.mjs",
     "test": "vitest run",
     "test:runtime-fixture": "node scripts/spikes/test-runtime-fixture.mjs",

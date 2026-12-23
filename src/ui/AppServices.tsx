@@ -84,9 +84,9 @@ function memoryStorage(): ActivityStorage & WalletStorage {
 }
 
 export function AppServicesProvider(props: {
-  net: Readonly<PolkadexNetworkConfig>; configOk: boolean; approvalsAllowed: boolean; appCommit: string; factories: AppServiceFactories; children: ReactNode;
+  net: Readonly<PolkadexNetworkConfig>; configOk: boolean; lookOnly?: boolean; approvalsAllowed: boolean; appCommit: string; factories: AppServiceFactories; children: ReactNode;
 }) {
-  const { net, configOk, approvalsAllowed, appCommit, factories } = props;
+  const { net, configOk, lookOnly = false, approvalsAllowed, appCommit, factories } = props;
   const activity = useMemo(() => new ActivityStore(factories.storage, net.id, factories.now), [factories, net.id]);
   const status = useMemo(() => new StatusClient({
     net, storage: factories.storage, now: factories.now,
@@ -113,7 +113,7 @@ export function AppServicesProvider(props: {
   // Retry network failures with backoff until the first connection (UX rule 4.5).
   // A session import failure needs a manual retry or reload instead.
   useEffect(() => {
-    if (!configOk) return undefined;
+    if (!configOk && !lookOnly) return undefined;
     let cancelled = false;
     let live: ChainSession | null = null;
     let offState: (() => void) | null = null;
@@ -161,7 +161,7 @@ export function AppServicesProvider(props: {
       if (offRuntime) offRuntime();
       if (live) void live.close().catch(() => {});
     };
-  }, [net, configOk, factories, dial]);
+  }, [net, configOk, lookOnly, factories, dial]);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,11 +190,11 @@ export function AppServicesProvider(props: {
     [status],
   );
   const swap = useMemo(() => (session && hash ? new SwapController({
-    session, net, configOk, approvalsAllowed, statusAllows, activity, storage: factories.storage,
+    session, net, configOk, lookOnly, approvalsAllowed, statusAllows, activity, storage: factories.storage,
     hasRecentStatus: status.hasRecentStatus,
     refreshStatus: () => status.ensure('swap'), onStatusChange: status.subscribe,
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
-  }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllows, activity, factories, appCommit]);
+  }) : null), [session, hash, net, configOk, lookOnly, approvalsAllowed, statusAllows, activity, factories, appCommit]);
   useEffect(() => {
     if (!swap) return undefined;
     swap.start();
@@ -206,12 +206,12 @@ export function AppServicesProvider(props: {
     [status],
   );
   const pool = useMemo(() => (session && hash ? new PoolController({
-    session, net, configOk, approvalsAllowed, statusAllowsAdd, activity,
+    session, net, configOk, lookOnly, approvalsAllowed, statusAllowsAdd, activity,
     hasRecentStatus: status.hasRecentStatus,
     refreshStatus: () => status.ensure('poolAdd'), onStatusChange: status.subscribe,
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
     startActive: false, // the Pool page shows it while mounted
-  }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllowsAdd, activity, factories, appCommit]);
+  }) : null), [session, hash, net, configOk, lookOnly, approvalsAllowed, statusAllowsAdd, activity, factories, appCommit]);
   useEffect(() => {
     if (!pool) return undefined;
     pool.start();

@@ -510,6 +510,8 @@ export const COPY = Object.freeze({
   'explorer.viewAccount': 'View this account on the explorer',
   'shell.framed': 'This app cannot run inside another site. Open it directly at its own address.',
   'shell.pathGateway': 'Open this app at its own address. Approvals are turned off on this link.',
+  'shell.mainnetPreview': 'Mainnet preview. Swaps, the pool and moves are not open yet.',
+  'shell.previewClosed': 'Not open yet. This preview only shows mainnet.',
   'shell.configBlocked': 'This app’s settings do not match the network, so it is switched off. Nothing here can be used until this is fixed.',
   'status.newOps.on': 'New swaps and pool changes are on.',
   'status.newOps.off': 'New swaps and pool changes are off.',
