@@ -1179,6 +1179,40 @@ CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-clo
 bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-id>
 ```
 
+## 11a. The look-only mainnet preview
+
+Until the launch, `swap.polkadex.ee` can show the app on mainnet without
+trading (CEO decision 2026-12-23, DECISIONS 308). It connects to the mainnet
+node, links wallets and shows PDEX balances. It can approve nothing: the
+config counts as not valid, every feature is off, and a notice that cannot be
+closed says so. It is not a release: no tag, no status file, no place in the
+five-day count of #157. It never replaces section 11.
+
+Cloudflare builds and deploys it on every push to `main`. In the dashboard:
+Workers and Pages, `polkapool-mainnet-placeholder`, Settings, Builds, Connect:
+
+| Setting | Value |
+| --- | --- |
+| Repository, branch | `Polkadex-Substrate/polkapool`, `main` |
+| Build command | `npm run build:preview` |
+| Deploy command | `npx wrangler deploy --config wrangler.preview.jsonc` |
+| Builds for other branches | off |
+
+`.nvmrc` gives it Node 22. Connect no other Worker of this project this way:
+testnet needs the approval of section 5b, and the launch needs the signed tag
+of section 6a.
+
+- **It stops by itself.** The build refuses once a mainnet feature is on or a
+  bridge is configured, so it can never open trading. The last good preview
+  then stays live.
+- **`MAINNET_PREVIEW` never reaches a release.** `build.sh`, `repro-check.sh`
+  and the deploy refuse to run while it is set.
+- **To go back to "Coming soon"**: the Worker, Deployments, choose the version
+  from before the first build, Rollback. Disconnect Builds first, or the next
+  push deploys the preview again.
+- **At launch**: disconnect Builds, move the hostname to `polkapool-mainnet`,
+  then follow section 11.
+
 ## Reference
 
 - Build only: `NETWORK=polkadex-testnet bash scripts/release/build.sh`

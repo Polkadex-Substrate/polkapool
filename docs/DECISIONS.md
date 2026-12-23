@@ -4332,3 +4332,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     relayer check decision. The daily check looks back 336 hours. A message
     older than that is not seen. A busy window can run out of time, which
     fails the day rather than passing it. The app does not change.
+
+308. **A look-only mainnet preview at swap.polkadex.ee (CEO, 23 Dec 2026).**
+    The mainnet app may open before launch so that the node, wallets and
+    pages can be tried with real accounts. `MAINNET_PREVIEW=1` builds it.
+    `configOk` stays false whatever the config says, so no approval can
+    start, and `previewProblems` refuses the build once a feature is on or a
+    bridge is set. `validateNetwork` and the mainnet-nulls guard do not
+    change: they still block the launch. The preview has its own Worker file,
+    so release fingerprints stay the same. Cloudflare deploys it from `main`
+    without an approval, because it can move no funds. Testnet and the launch
+    keep theirs. Swaps on mainnet cannot be tried yet: the USDT asset, the
+    pool and the bridge do not exist there.
