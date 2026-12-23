@@ -85,7 +85,7 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
               </div>
               <div><dt>{t('pool.review.sharesTo')}</dt><dd>{who}</dd></div>
             </dl>
-            <p className="info-chip"><InfoIcon /><span>{t('pool.review.risk')}</span></p>
+            <p className="info-chip caution"><InfoIcon /><span>{t('pool.review.risk')}</span></p>
           </>
         ) : (
           <>

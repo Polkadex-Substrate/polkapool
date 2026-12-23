@@ -182,7 +182,8 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       // Older records keep their reviewed window. Link to the Help topic available on this network.
       ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
       : now - r.created > 3600_000
-      ? <p className="muted">{t(foreign ? 'move.untrackedDelay' : 'move.delayed')}</p>
+      // With no deadline, the paragraph below already covers a delay.
+      ? (foreign || !noDeadline) && <p className="muted">{t(foreign ? 'move.untrackedDelay' : 'move.delayed')}</p>
       : !foreign && <p className="muted">{t(r.form.direction === 'out' ? 'move.waitOut' : 'move.waitIn')}{!noDeadline && ` ${t('move.trackingResumes')}`}</p>)}
     {r.state === 'delivery' && noDeadline && <>
       <p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link>
