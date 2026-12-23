@@ -900,3 +900,17 @@ test('the record keeps the number of the block that holds the transaction, never
   h.emit({ type: 'finalized', blockHash: second, blockNumber: 12, outcome: { ok: true } });
   expect(leg()).toMatchObject({ blockHash: second, blockNumber: 12, state: 'finalized' });
 });
+
+// Independent review of #123: a check that started in a block the chain later dropped must not rewrite the final one.
+test.each([['another block', '11', 11, '22', 12], ['the same block', '22', 12, '22', 12]] as const)('a late by-hash answer about %s keeps the final block', async (_which, seen, n, final, m) => {
+  s = await readyAdd(); s.ctl.openReview(); await s.ctl.confirm();
+  const h = s.f.sent[0]!.h, at = (b: string) => `0x${b.repeat(32)}`; let answer!: (v: unknown) => void;
+  s.f.session.verify = (() => new Promise(done => { answer = done; })) as never;
+  h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' });
+  h.emit({ type: 'inBlock', blockHash: at('11'), blockNumber: 11, outcome: { ok: null, reason: 'internalError' } }); await flush();
+  h.emit({ type: 'finalized', blockHash: at(final), blockNumber: m, outcome: { ok: true } });
+  answer({ found: true, blockHash: at(seen), blockNumber: n, finalized: false, outcome: { ok: true }, swap: null, liquidity: null, feePaid: 19_000_000_000n }); await flush();
+  const record = s.activity.getSnapshot()[0]!;
+  expect(record.legs[0]).toMatchObject({ state: 'finalized', blockHash: at('22'), blockNumber: 12 });
+  expect(record.amounts.feePaid).toBe(seen === final ? '19000000000' : undefined);
+});
