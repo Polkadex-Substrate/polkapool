@@ -178,7 +178,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   text-decoration: none; white-space: nowrap; font-size: 12px; line-height: 1.35;
 }
 .network-connection:hover { border-color: var(--violet-border); background: var(--panel-2); }
-.network-label { color: var(--text-2); font-size: 11px; }
+.network-label { color: var(--text-2); font-size: 12px; }
 .network-label-testnet { color: var(--warning); }
 .network-state { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .network-connection-ok .network-state { color: var(--text); }
@@ -217,7 +217,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 @media (max-width: 420px) {
   .topbar-end { gap: 6px; }
-  .network-connection { padding: 5px 8px; font-size: 11px; }
+  .network-connection { padding: 5px 8px; font-size: 12px; line-height: 1.2; }
   .chip-button { gap: 6px; font-size: 13px; padding: 0 8px 0 5px; }
   .brand-name {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -267,6 +267,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   border: 0; border-radius: 999px; background: var(--violet-soft); color: var(--text);
   font-size: 12px; font-weight: 700;
 }
+/* Max: a 44px touch area around a button that keeps its size, so the balance row stays compact. */
+.panel-bottom .pill-button { position: relative; }
+.panel-bottom .pill-button::after { content: ''; position: absolute; inset: -6px -4px -12px; }
 .pill-button:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--violet); color: var(--text); }
 .pill-button:disabled, .pill-button[aria-disabled="true"] { background: var(--panel-2); color: var(--text-3); }
 
@@ -342,7 +345,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .option-icon { color: var(--text); flex: none; }
 .account-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .account-name { font-weight: 600; }
-.account-address { font-size: 11px; color: var(--text-3); word-break: break-all; }
+.account-address { font-size: 12px; color: var(--text-3); word-break: break-all; }
 .connect-none p, .connect-options p { margin: 4px 0; }
 /* M4 picker: one group per extension; long lists scroll inside the panel, never the page (360 px phones). */
 .wallet-balances { margin: 12px 0; padding-bottom: 4px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
@@ -361,7 +364,7 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .wallet-group-title { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; overflow-wrap: anywhere; }
 /* Unknown extension keys and wallet names can be one long word: let them wrap instead of widening the panel. */
 .option > span { min-width: 0; overflow-wrap: anywhere; }
-.account-name .badge { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--text); }
+.account-name .badge { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--text); }
 .wallet-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
 .receiving-address { display: grid; gap: 8px; min-width: 0; margin: 12px 0; }
 .input.receiving-address-field { padding: 8px 12px; resize: none; overflow-wrap: anywhere; line-height: 1.5; }
@@ -455,7 +458,7 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .settings-button { min-height: 44px; flex: none; }
 .amount-hint { margin-bottom: 12px; }
 .token-identity { display: flex; flex-direction: column; line-height: 1.35; }
-.token-name { font-size: 11px; font-weight: 400; color: var(--text-2); }
+.token-name { font-size: 12px; font-weight: 400; color: var(--text-2); }
 .quote-summary .quote-essentials {
   margin: 16px 0 0; padding: 14px 16px; gap: 10px;
   border-radius: var(--radius-md); background: var(--panel);
@@ -511,7 +514,7 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .panel-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
 .panel-label { font-size: 13px; font-weight: 500; color: var(--text-2); }
 .panel-tag {
-  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
   background: var(--surface); color: var(--text-3); border: 1px solid var(--border);
 }
 .panel-main { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 6px 0 4px; }
@@ -530,8 +533,9 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
   flex: none; display: inline-flex; align-items: center; gap: 8px;
   padding: 5px 12px 5px 5px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--border);
-  font-size: 16px; font-weight: 600; white-space: nowrap;
+  font-size: 16px; font-weight: 600; white-space: normal; max-width: 100%; overflow-wrap: anywhere;
 }
+.token-chip .token-identity { min-width: 0; }
 .panel-main:has(.local-token) { position: relative; }
 .local-token { display: inline-flex; min-width: 0; max-width: 100%; align-self: flex-start; }
 @media (max-width: 699px) {
@@ -599,7 +603,7 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
   background: var(--blue-soft); color: var(--text); font-size: 13px;
 }
 .info-chip svg { flex: none; margin-top: 2px; color: inherit; }
-.pool-notes .info-chip { background: var(--warning-soft); color: var(--warning); }
+.info-chip.caution, .pool-notes .info-chip { background: var(--warning-soft); color: var(--warning); }
 .pool-notes .info-chip svg { color: inherit; }
 .pool-notes .muted, .guide-steps, .amount-hint { color: var(--text-2); }
 

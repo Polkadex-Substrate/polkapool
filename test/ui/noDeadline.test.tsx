@@ -125,13 +125,15 @@ describe('tracking and Help say it cannot expire and what to do', () => {
         expect(screen.getByText('Funds often arrive in about 5 minutes. The app shows Received once the receiving network confirms the move. That can take longer.', { exact: false })).toBeTruthy();
         expect(document.body.textContent).not.toContain('20 minutes');
       } else {
-        expect(screen.getByText(/around 20 minutes.*includes about 13 minutes for Ethereum/i)).toBeTruthy();
+        expect(screen.getByText(/around 20 minutes in all\. Ethereum needs most of that time to confirm\./i)).toBeTruthy();
         expect(document.body.textContent).not.toContain('5 minutes');
       }
       expect(document.body.textContent?.match(/tracking resumes when you return/gi)).toHaveLength(1);
       cleanup();
       progress(3600_002, { ...record, ...endpoints });
-      expect(screen.getByText(t('move.delayed'))).toBeTruthy();
+      // With no deadline the next paragraph already says what a delay means; two warnings disagreed about refunds (#98).
+      expect(screen.queryAllByText(t('move.delayed'))).toHaveLength(timeoutSeconds === 0 ? 0 : 1);
+      expect(document.body.textContent?.match(/do not send again/gi)).toHaveLength(1);
       expect(document.body.textContent).not.toMatch(/about 5 minutes|around 20 minutes/);
     });
   });

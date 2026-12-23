@@ -38,6 +38,8 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
  * arrived" instead, and the times answer names no window.
  */
 function faqFor(net?: Readonly<PolkadexNetworkConfig>) {
+  // Without moves there is no delivery to wait for and nothing that can expire.
+  if (net && !net.bridge) return FAQ.filter(([q]) => q !== 'help.q.expired').map(([q, a]): readonly [CopyKey, CopyKey] => q === 'help.q.times' ? [q, 'help.timesNoMoves'] : [q, a]);
   if (!noDeliveryDeadline(net)) return FAQ;
   return FAQ.map(([q, a]): readonly [CopyKey, CopyKey] => q === 'help.q.expired' ? ['help.q.noDeadline', 'help.noDeadline'] : q === 'help.q.times' ? [q, 'help.timesNoDeadline'] : [q, a]);
 }

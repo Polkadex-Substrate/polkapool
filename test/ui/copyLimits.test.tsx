@@ -24,7 +24,7 @@ test('Help reads the delivery window and the protection maximum from the network
 
 test('without a bridge or a network, Help names no number it does not have', () => {
   render(<HelpPage net={{ ...TESTNET, bridge: null }} />);
-  expect(answer('How long do things take?')).toMatch(/New moves use a delivery window, shown before you approve/);
+  expect(answer('How long do things take?')).toBe('A swap or a pool change is usually done within a minute or two, and the screen shows each step.');
   expect(document.body.textContent).not.toMatch(/hours|\{/);
   cleanup(); render(<HelpPage />);
   expect(document.body.textContent).not.toMatch(/\{/);

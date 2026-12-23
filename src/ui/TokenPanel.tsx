@@ -113,7 +113,7 @@ export function TokenPanel(p: {
       </div>
       {p.balance !== null && <div className="panel-bottom">
         <span id={balanceId} className="panel-balance">{wholeTokens(p.balance)}</span>
-        {p.max && <button type="button" className="pill-button" onClick={p.max.onClick} disabled={p.max.disabled}>{t('swap.max')}</button>}
+        {p.max && <button type="button" className="pill-button" aria-describedby={balanceId} onClick={p.max.onClick} disabled={p.max.disabled}>{t('swap.max')}</button>}
       </div>}
     </div>
   );
