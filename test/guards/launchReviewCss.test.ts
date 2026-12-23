@@ -17,10 +17,17 @@ test('no text is set below 12 px', () => {
 });
 
 test('Max can be touched over 44 px without making its row taller', () => {
-  expect(decls('.pill-button').position).toBe('relative');
-  const area = decls('.pill-button::after'), [top = 0, , bottom = 0] = (area.inset ?? '').split(' ').map(v => -Number.parseFloat(v));
+  expect(decls('.panel-bottom .pill-button').position).toBe('relative');
+  const area = decls('.panel-bottom .pill-button::after'), [top = 0, , bottom = 0] = (area.inset ?? '').split(' ').map(v => -Number.parseFloat(v));
   expect(area.position).toBe('absolute');
   expect(Number.parseFloat(decls('.pill-button')['min-height']!) + top + bottom).toBeGreaterThanOrEqual(44);
+  // Copy buttons share the pill style in rows that wrap: a larger area there would cover the line below them.
+  expect(decls('.pill-button::after')).toEqual({});
+});
+
+test('a fixed token chip can wrap inside its panel at large text', () => {
+  expect(decls('.token-chip')).toMatchObject({ 'max-width': '100%', 'white-space': 'normal' });
+  expect(decls('.token-chip .token-identity')['min-width']).toBe('0');
 });
 
 test('the pool risk keeps the caution colour in the review', () => {
