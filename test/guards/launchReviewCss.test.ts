@@ -1,0 +1,31 @@
+// Launch design review for #98: readable small text, a touch area of 44 px for Max, and amber for a caution.
+import { readFileSync } from 'node:fs';
+import postcss, { type Rule } from 'postcss';
+import { expect, test } from 'vitest';
+
+const sheet = postcss.parse(readFileSync(new URL('../../src/ui/styles.css', import.meta.url), 'utf8'));
+const decls = (selector: string) => {
+  const found: Record<string, string> = {};
+  sheet.walkRules((r: Rule) => { if (r.selectors.includes(selector) && r.parent?.type === 'root') r.walkDecls(d => { found[d.prop] = d.value; }); });
+  return found;
+};
+
+test('no text is set below 12 px', () => {
+  const small: string[] = [];
+  sheet.walkDecls('font-size', d => { const px = /^([\d.]+)px$/.exec(d.value); if (px && Number(px[1]) < 12) small.push(`${(d.parent as Rule).selector}: ${d.value}`); });
+  expect(small).toEqual([]);
+});
+
+test('Max can be touched over 44 px without making its row taller', () => {
+  expect(decls('.pill-button').position).toBe('relative');
+  const area = decls('.pill-button::after'), [top = 0, , bottom = 0] = (area.inset ?? '').split(' ').map(v => -Number.parseFloat(v));
+  expect(area.position).toBe('absolute');
+  expect(Number.parseFloat(decls('.pill-button')['min-height']!) + top + bottom).toBeGreaterThanOrEqual(44);
+});
+
+test('the pool risk keeps the caution colour in the review', () => {
+  const review = readFileSync(new URL('../../src/features/pool/PoolReviewSheet.tsx', import.meta.url), 'utf8');
+  const line = review.split('\n').find(l => l.includes("t('pool.review.risk')"))!;
+  expect(line).toContain('info-chip caution');
+  expect(decls('.info-chip.caution')).toMatchObject({ background: 'var(--warning-soft)', color: 'var(--warning)' });
+});

@@ -191,7 +191,7 @@ test('closed Move help and signing reasons read at grade five', () => {
 });
 
 test('estimates distinguish outbound arrival from confirmation and include Ethereum time inbound', () => {
-  expect(COPY['move.waitIn']).toMatch(/around 20 minutes in all\. That includes about 13 minutes for Ethereum to confirm the move\./);
+  expect(COPY['move.waitIn']).toMatch(/around 20 minutes in all\. Ethereum needs most of that time to confirm\./);
   expect(COPY['move.waitOut']).toBe('Funds often arrive in about 5 minutes. The app shows Received once the receiving network confirms the move. That can take longer.');
 });
 
