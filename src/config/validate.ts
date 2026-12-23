@@ -2,6 +2,7 @@
 // list means usable; any entry means the app shows "This app's settings do not
 // match the network" and starts nothing.
 
+import type { FeatureFlags } from './flags.ts';
 import { U128_MAX } from '../core/amounts/rounding.ts';
 import { isValidAssetId } from '../core/encoding/assetKind.ts';
 import { capProblems } from '../core/bridge/caps.ts';
@@ -179,7 +180,9 @@ export function previewProblems(c: PolkadexNetworkConfig): string[] {
   const problems = validateConfig(c);
   if (c.isTestnet) problems.push('the look-only preview is for mainnet');
   const f = c.features;
-  const on = { swap: f.swap, pool: f.pool, moveIn: f.moveIn, moveOut: f.moveOut, routeBuy: f.routeBuy, routeSell: f.routeSell,
+  // Every flag that can lead to an approval. A new flag fails the type check until it is listed here or named as harmless.
+  type Harmless = 'metadataHashWallets' | 'walletConnect' | 'historyIndexer' | 'testnetBanner' | 'hbSdkWorker' | 'lightClientOption';
+  const on: Record<Exclude<keyof FeatureFlags, Harmless>, boolean> = { swap: f.swap, pool: f.pool, moveIn: f.moveIn, moveOut: f.moveOut, routeBuy: f.routeBuy, routeSell: f.routeSell,
     sellAsOneApproval: f.sellAsOneApproval, selfDeliver: f.selfDeliver, feeInUsdt: f.feeInUsdt.enabled };
   for (const [name, enabled] of Object.entries(on)) if (enabled) problems.push(`features.${name} is on; the look-only preview needs it off`);
   if (c.bridge !== null) problems.push('a bridge is configured; the look-only preview needs none');

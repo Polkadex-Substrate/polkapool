@@ -82,6 +82,16 @@ jobs:
       - name: Reproducibility (two builds, byte-identical)
         run: bash scripts/release/repro-check.sh
 
+      # The look-only mainnet preview (docs/RELEASE.md section 11a), so that a
+      # change that breaks it fails here and not in deploy-preview.yml. After
+      # the release checks: it writes over dist.
+      - name: Mainnet preview build and Worker config (dry run)
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npm run build:preview
+          npx --no-install wrangler deploy --dry-run --config wrangler.preview.jsonc --outdir "$RUNNER_TEMP/wrangler-preview"
+
       # The Worker bundle and wrangler.jsonc are proved for both environments
       # before a real deploy needs them (audit REL-19). Nothing is uploaded and
       # no token is used; the placeholder page only gives the assets directory

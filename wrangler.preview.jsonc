@@ -1,10 +1,9 @@
 // The look-only mainnet preview at swap.polkadex.ee (docs/RELEASE.md section 11a, CEO decision 2026-12-23).
-// Cloudflare builds and deploys it on every push to main: build command `npm run build:preview`, deploy
-// command `npx wrangler deploy --config wrangler.preview.jsonc`. It is not a release: the app in it can approve
+// .github/workflows/deploy-preview.yml builds and deploys it on every push to main. It is not a release: the app in it can approve
 // nothing (configOk is false, every feature is off), and it is refused at build time once the config could trade.
 // Its own file, so it never changes the Worker fingerprint of a testnet or mainnet release (wrangler.jsonc).
 // It keeps the name of the "Coming soon" Worker, which already holds the hostname. At launch the hostname moves to
-// polkapool-mainnet and this Worker is disconnected.
+// polkapool-mainnet and the workflow is removed.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "polkapool-mainnet-placeholder",

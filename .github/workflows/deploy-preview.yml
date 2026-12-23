@@ -1,0 +1,110 @@
+# Deploys the look-only mainnet preview at swap.polkadex.ee on every push to
+# main (CEO decision 2026-12-23; docs/RELEASE.md section 11a, DECISIONS 308).
+# There is no approval step, because the app in it can approve nothing.
+# Testnet (deploy-testnet.yml) and the launch keep their approval steps.
+#
+# Two jobs. build has no secret: it passes the same checks as CI, then builds
+# the preview, which refuses itself once the mainnet config could trade.
+# deploy holds the token: it installs wrangler alone
+# (scripts/release/install-deploy-tools.sh), builds nothing, uploads, and
+# checks the live commit. The token can change only the Worker
+# polkapool-mainnet-placeholder, never testnet, the launch Worker or another
+# project.
+name: deploy-preview
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+          cache: npm
+
+      - name: Install (exact lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck, tests with coverage, build, guards
+        run: npm run check
+
+      - name: Build the look-only preview (refused once the config could trade)
+        run: npm run build:preview
+
+      - name: Hand the preview to the deploy job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: polkapool-mainnet-preview
+          path: dist/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Deployment branches: main only. No reviewer (DECISIONS 308).
+    environment: mainnet-preview
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No cache: the job that has the token takes no input from other runs.
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+
+      - name: The preview the build job made
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: polkapool-mainnet-preview
+          path: dist
+
+      - name: Install wrangler alone (scripts/release/deploy-tools, integrity checked, no install scripts)
+        run: bash scripts/release/install-deploy-tools.sh
+
+      - name: Upload the preview (this step alone has the token)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_PREVIEW }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::The GitHub Environment mainnet-preview needs the secret CLOUDFLARE_API_TOKEN_PREVIEW and the variable CLOUDFLARE_ACCOUNT_ID (docs/RELEASE.md section 11a). Nothing was uploaded."
+            exit 1
+          fi
+          export WRANGLER_SEND_METRICS=false
+          node scripts/release/deploy-tools/node_modules/wrangler/bin/wrangler.js deploy --config wrangler.preview.jsonc
+
+      - name: The live preview is this commit
+        env:
+          EXPECT_SHA: ${{ github.sha }}
+        run: |
+          for try in 1 2 3 4 5 6 7 8 9 10; do
+            body="$(curl -fsS --max-time 20 https://swap.polkadex.ee/version.json || true)"
+            if printf '%s' "$body" | grep -q "\"commit\": \"${EXPECT_SHA:0:12}\""; then echo "OK   swap.polkadex.ee serves ${EXPECT_SHA:0:12}"; exit 0; fi
+            sleep 15
+          done
+          echo "::error::swap.polkadex.ee does not serve ${EXPECT_SHA:0:12} yet; it answered: $(printf '%s' "$body" | head -c 200)"
+          exit 1
