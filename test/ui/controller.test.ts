@@ -933,3 +933,17 @@ test('local pair selection cannot retarget a review or pending submission', asyn
   expect(s.ctl.getSnapshot()).toBe(pending);
   expect(s.f.sent).toHaveLength(1);
 });
+
+// #123: the explorer needs the block number with the hash, and the pair must always describe one block.
+test('the record keeps the number of the block that holds the transaction, never one from an earlier block', async () => {
+  s = await ready(); s.ctl.openReview(); await s.ctl.confirm();
+  const h = s.f.sent[0]!.h, first = `0x${'11'.repeat(32)}`, second = `0x${'22'.repeat(32)}`, leg = () => s!.activity.getSnapshot()[0]!.legs[0];
+  h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' });
+  h.emit({ type: 'inBlock', blockHash: first, blockNumber: 11, outcome: { ok: true } });
+  expect(leg()).toMatchObject({ blockHash: first, blockNumber: 11 });
+  h.emit({ type: 'pool', status: 'Retracted' });
+  h.emit({ type: 'inBlock', blockHash: second, outcome: { ok: true } });
+  expect(leg().blockHash).toBe(second); expect(leg()).not.toHaveProperty('blockNumber');
+  h.emit({ type: 'finalized', blockHash: second, blockNumber: 12, outcome: { ok: true } });
+  expect(leg()).toMatchObject({ blockHash: second, blockNumber: 12, state: 'finalized' });
+});
