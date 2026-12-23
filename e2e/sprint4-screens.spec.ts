@@ -2,8 +2,7 @@
 // Not a regression test: it saves full-page PNGs for the designer when explicitly enabled. Run it on a machine with
 // Chromium:  SPRINT4_SCREENS=1 SCREENS_DIR=<dir> npx playwright test e2e/sprint4-screens.spec.ts
 // Each screen is saved at 1280 px (<n>-<route>-<state>.png) and 390 px (<n>-<route>-<state>-phone.png), dark theme.
-// States that need a live move route (fee settings, Ethereum reads) cannot be driven on the fake chain and are
-// listed as fixme with the reason; capture those on the testnet build.
+// The remaining fixme cases need a changing transfer with a screen reader or a custom review window.
 import { failWalletChunk, walletChunk } from './support/walletChunk.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,6 +19,7 @@ import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
+import { mockSepolia } from './support/mockSepolia.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 
 const ENABLED = process.env.SPRINT4_SCREENS === '1';
@@ -138,8 +138,72 @@ test.describe('other networks', () => {
     await shoot(page, 9, 'across', 'form-both-directions');
   });
 
-  test('7 across: review sheet open with an error', async () => { test.fixme(true, 'needs a live move route (fee settings and Ethereum reads) the fake chain does not serve; capture on the testnet build'); });
-  test('8 across: route check failed with an unknown error', async () => { test.fixme(true, 'needs a route read that fails with an unknown error; the fake chain answers with a known one; capture on the testnet build'); });
+  for (const [screen, title] of [[7, 'review sheet open with an error'], [8, 'route check failed with an unknown error']] as const) {
+    test(`${screen} across: ${title}`, async ({ page, wallet, node, chain, watch }) => {
+      // Stop even a mistaken confirmation before the test wallet can sign.
+      let requests = 0;
+      wallet.signPayload = () => { requests++; throw new Error('Unexpected signing request'); };
+      node.seedReviewStorage(storage.entries);
+      await mockSepolia(page);
+      const attach = chain.attach!;
+      let failRead = false, failures = 0;
+      chain.attach = send => {
+        const socket = attach(send);
+        return { close: socket.close, message(text) {
+          const { method, id } = JSON.parse(text);
+          if (failRead && method === 'chain_getFinalizedHead') {
+            failures++;
+            send(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'route read interrupted' } }));
+          } else socket.message(text);
+        } };
+      };
+      await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+      await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
+      await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+      await page.getByRole('combobox', { name: 'To Sepolia' }).selectOption('USDT');
+      await page.getByLabel('Amount of tUSDT').fill('2');
+      await page.getByRole('button', { name: 'Send to another address' }).click();
+      await page.getByLabel(t('move.recipient', { chain: 'Sepolia' })).fill('0x' + '12'.repeat(20));
+      await expect(page.getByRole('status', { name: 'You get at least (estimate)' })).toHaveText('2 tUSDT');
+      failRead = screen === 8;
+      await page.getByRole('button', { name: COPY['move.review'], exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: COPY['move.reviewTitle'] });
+      if (screen === 7) {
+        const fee = dialog.getByText(COPY['move.tokenFee'], { exact: true }).locator('..').locator('dd');
+        await expect(fee).toHaveText('1 tUSDT');
+        // Change the simulated bridge fee between review and revalidation (2 tUSDT in base units).
+        node.tick();
+        node.seedReviewStorage(storage.entries.map(e =>
+          e.item === 'IsmpParams.BridgeFees' && e.args[0] === NET.assets.USDT!.assetsPalletId
+            ? { ...e, value: '0x80841e00000000000000000000000000' } : e));
+        await dialog.getByRole('checkbox').check();
+        const confirm = dialog.getByRole('button', { name: COPY['move.confirm'], exact: true });
+        await confirm.click();
+        await expect(fee).toHaveText('2 tUSDT');
+        await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+        await expect(confirm).toBeDisabled();
+      }
+      const alert = (screen === 7 ? dialog : page.locator('.move-card form')).getByRole('alert');
+      await expect(alert).toHaveText(COPY[screen === 7 ? 'move.changed' : 'move.routeUnchecked']);
+      if (screen === 8) {
+        expect(failures).toBeGreaterThan(0);
+        await expect(dialog).toHaveCount(0);
+      }
+      await shoot(page, screen, 'across', screen === 7 ? 'fee-changed' : 'route-unchecked', async () => {
+        await expect(page.getByRole('alert')).toHaveCount(1);
+        await alert.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await expectUncovered(alert);
+        if (screen === 8) await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      });
+      expect(requests).toBe(0);
+      expect(node.calls.filter(method => method === 'author_submitExtrinsic' || method === 'author_submitAndWatchExtrinsic')).toEqual([]);
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
+      expect(watch.strayRequests).toEqual([]);
+      expect(watch.pageErrors).toEqual([]);
+    });
+  }
   test('10 across: latest move card, state changing', async () => { test.fixme(true, 'needs a move whose state advances during the run; capture on the testnet build with a screen reader'); });
   test('29 across: review sheet with a 3600 second window', async () => { test.fixme(true, 'needs a live move route and a build whose config sets a 3600 second window (test build)'); });
 });

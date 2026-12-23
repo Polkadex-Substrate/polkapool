@@ -534,6 +534,8 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .panel-main:has(.local-token) { position: relative; }
 .local-token { display: inline-flex; min-width: 0; max-width: 100%; align-self: flex-start; }
 @media (max-width: 699px) {
+  /* Reserve room for a quote and its six decimals. Let the token wrap before digits disappear. */
+  .swap-form .is-computed .amount-input:not(:placeholder-shown) { flex-basis: min(100%, 12ch); }
   /* Keep a normal amount beside its token. Enlarged text can move the menu to a new row. */
   .panel-main:has(.local-token) { padding-bottom: 10px; }
   .local-token { align-self: center; max-width: min(100%, max(8.5em, 42vw)); }
