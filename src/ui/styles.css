@@ -217,7 +217,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 @media (max-width: 420px) {
   .topbar-end { gap: 6px; }
-  .network-connection { padding: 5px 8px; font-size: 12px; }
+  .network-connection { padding: 5px 8px; font-size: 12px; line-height: 1.2; }
   .chip-button { gap: 6px; font-size: 13px; padding: 0 8px 0 5px; }
   .brand-name {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
