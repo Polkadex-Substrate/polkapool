@@ -68,13 +68,15 @@ there.
 
 Four tokens, made by the CEO, each for one job on one network. Keep them
 apart (a password manager entry each); never put one in a file, a chat or a
-ticket. In the Cloudflare dashboard: My Profile, API Tokens, Create Token,
-Create Custom Token, once for each row:
+ticket. Make each status token in the Cloudflare dashboard under My Profile,
+API Tokens, Create Token, Create Custom Token. Make each deploy token under
+Manage Account, Account API Tokens, Create Token, because only an account
+token can be limited to one Worker:
 
 | Token name (and its Keychain entry) | Asked for by | Permissions, nothing else |
 | --- | --- | --- |
-| `polkapool-deploy-testnet` | `deploy-cloudflare.sh testnet` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
-| `polkapool-deploy-mainnet` | `deploy-cloudflare.sh mainnet` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
+| `polkapool-deploy-testnet` | `deploy-cloudflare.sh testnet` | Specified Workers, `polkapool-testnet` only, Editor; Specified Domains, `polkadex.ee` only, Workers Routes, Edit |
+| `polkapool-deploy-mainnet` | `deploy-cloudflare.sh mainnet` | Specified Workers, `polkapool-mainnet` only, Editor; Specified Domains, `polkadex.ee` only, Workers Routes, Edit |
 | `polkapool-status-testnet` | `status-publish.sh testnet` | Account, Workers KV Storage, Edit |
 | `polkapool-status-mainnet` | `status-publish.sh mainnet` | Account, Workers KV Storage, Edit |
 
@@ -86,15 +88,18 @@ an account token.
 
 For every token:
 
-- Account Resources: Include, the Polkadex account only.
-- Zone Resources (deploy tokens): Include, Specific zone, `polkadex.ee` only.
-- Deploy tokens: as far as we know, Workers Scripts Edit is account wide, so
-  either deploy token can deploy either Worker with plain wrangler, and the
-  scripts cannot tell the two apart (they only see the token you paste). If
-  the token page lets you pick specific Workers (scripts), pick only
-  `polkapool-testnet` or `polkapool-mainnet`. Otherwise the networks are kept
-  apart only by keeping the two tokens apart, and a separate Cloudflare
-  account for mainnet is the real separation (write down which you did).
+- Status tokens: Account Resources, Include, the Polkadex account only.
+- Deploy tokens: two policies, as in the table. Never use Workers Scripts,
+  Edit for a routine deploy: it covers every Worker in the account, other
+  projects included. The token name may end in its month, but the Keychain
+  entry keeps the name in the table.
+- The first deploy to a network whose Worker does not exist yet: Cloudflare
+  cannot limit a token to it. Make a token with Workers Scripts, Edit and
+  Workers Routes, Edit that expires in 7 days, deploy once, delete it, then
+  make the limited one.
+- To check a new deploy token without a deploy, run the `wrangler versions
+  list` line of section 8, then see that its "Last used" time in the
+  dashboard is now. This proves reading only. The next deploy proves the rest.
 - Status tokens: KV permissions cover every namespace in the account; there
   is no per-namespace choice. A status token cannot deploy code and cannot
   sign: the app accepts only files signed by two of the three key holders, so
