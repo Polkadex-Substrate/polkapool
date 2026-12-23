@@ -10,6 +10,21 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (f: string) => readFileSync(join(REPO, f), 'utf8');
 
 describe('bridge deployment requirements', () => {
+  test('direct fee evidence keeps the separate batch and route gates visible', () => {
+    const guide = read('docs/TESTING-BRIDGE.md');
+    const requirements = guide.slice(guide.indexOf('## Deployment requirements'), guide.indexOf('## Exercise both directions')).replace(/\s+/g, ' ');
+    const proof = 'test/chain/bridge394Events.test.ts';
+    expect(existsSync(join(REPO, proof))).toBe(true);
+    expect.soft(requirements).toContain(proof);
+    expect.soft(requirements).not.toContain('replace the hand-written');
+    expect.soft(requirements).toContain('/issues/104#issuecomment-7957708906');
+    for (const text of [requirements, read('docs/MAINTAINER-GUIDE.md').split('## 11. Known gaps and traps')[1]!]) {
+      expect.soft(text).toContain('/issues/105');
+      expect.soft(text.replace(/\s+/g, ' ')).toMatch(/sellAsOneApproval` stays off/i);
+      expect.soft(text.replace(/\s+/g, ' ')).toContain('live batch');
+    }
+  });
+
   test('the one-approval sell is enabled per network only after the 394 run checks where BridgeFees is taken from', () => {
     const t = read('docs/TESTING-BRIDGE.md');
     const s = t.slice(t.indexOf('## Deployment requirements'), t.indexOf('## Exercise both directions'));
