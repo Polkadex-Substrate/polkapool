@@ -4340,7 +4340,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     start, and `previewProblems` refuses the build once a feature is on or a
     bridge is set. `validateNetwork` and the mainnet-nulls guard do not
     change: they still block the launch. The preview has its own Worker file,
-    so release fingerprints stay the same. Cloudflare deploys it from `main`
-    without an approval, because it can move no funds. Testnet and the launch
-    keep theirs. Swaps on mainnet cannot be tried yet: the USDT asset, the
+    so release fingerprints stay the same. GitHub deploys it on every push to
+    `main`, after the full checks and without an approval, because it can move
+    no funds. Its token reaches only the preview Worker, so
+    `deploy-preview.yml` is the one other workflow that may hold a deploy
+    token. What remains: a bad merge to `main` would reach this address
+    without a second look. Testnet and the launch keep their approvals. Swaps on mainnet cannot be tried yet: the USDT asset, the
     pool and the bridge do not exist there.

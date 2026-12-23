@@ -1188,19 +1188,24 @@ config counts as not valid, every feature is off, and a notice that cannot be
 closed says so. It is not a release: no tag, no status file, no place in the
 five-day count of #157. It never replaces section 11.
 
-Cloudflare builds and deploys it on every push to `main`. In the dashboard:
-Workers and Pages, `polkapool-mainnet-placeholder`, Settings, Builds, Connect:
+`.github/workflows/deploy-preview.yml` deploys it on every push to `main`,
+after the same checks as CI. Set it up once, before the first merge:
 
-| Setting | Value |
-| --- | --- |
-| Repository, branch | `Polkadex-Substrate/polkapool`, `main` |
-| Build command | `npm run build:preview` |
-| Deploy command | `npx wrangler deploy --config wrangler.preview.jsonc` |
-| Builds for other branches | off |
+1. Cloudflare, Manage Account, Account API Tokens: a token named
+   `polkapool-deploy-preview-github`, scope Specified Workers,
+   `polkapool-mainnet-placeholder` only, role Editor, 90 days. Nothing else.
+   The hostname is already on that Worker, so no zone permission should be
+   needed. If the first run names a missing one, add only that and note it
+   here.
+2. GitHub, Settings, Environments, New environment, `mainnet-preview`:
+   deployment branches `main` only, no reviewer, administrators may not
+   bypass. Secret `CLOUDFLARE_API_TOKEN_PREVIEW`: that token. Variable
+   `CLOUDFLARE_ACCOUNT_ID`: the account id.
+3. For problem reports: set the three `FEEDBACK_SLACK_` secrets of section 5c
+   on that Worker too. Until then the form says the report was not sent.
 
-`.nvmrc` gives it Node 22. Connect no other Worker of this project this way:
-testnet needs the approval of section 5b, and the launch needs the signed tag
-of section 6a.
+Do not use Cloudflare's own Git builds here. The token they make can change
+every Worker of the account, and they do not wait for the checks.
 
 - **It stops by itself.** The build refuses once a mainnet feature is on or a
   bridge is configured, so it can never open trading. The last good preview
@@ -1208,9 +1213,9 @@ of section 6a.
 - **`MAINNET_PREVIEW` never reaches a release.** `build.sh`, `repro-check.sh`
   and the deploy refuse to run while it is set.
 - **To go back to "Coming soon"**: the Worker, Deployments, choose the version
-  from before the first build, Rollback. Disconnect Builds first, or the next
-  push deploys the preview again.
-- **At launch**: disconnect Builds, move the hostname to `polkapool-mainnet`,
+  from before the first run, Rollback. Disable the workflow first (Actions,
+  deploy-preview, Disable), or the next push deploys the preview again.
+- **At launch**: remove the workflow and its token, move the hostname to `polkapool-mainnet`,
   then follow section 11.
 
 ## Reference
