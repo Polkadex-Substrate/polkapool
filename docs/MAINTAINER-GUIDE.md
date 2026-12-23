@@ -96,9 +96,10 @@ that is how the testnet is exercised today.
   ids are in `wrangler.jsonc`), a deploy token and a KV-only status token per
   network, and the release signer's SSH key in
   `scripts/release/allowed-signers`. RELEASE.md sections 1, 1b and 6a.
-- **Live bridge round trip** on testnet (TESTING-BRIDGE.md "Live testnet run
-  sheet"): needs tUSDT and funded wallets. It also settles whether the bridge
-  fee is taken on top of the amount or out of it (DECISIONS 193).
+- **Bridge qualification.** See the [testnet run sheet](TESTING-BRIDGE.md#live-testnet-run-sheet-runtime-394)
+  and [#104](https://github.com/Polkadex-Substrate/polkapool/issues/104)
+  for the outstanding recovery drills and live screen checks. The direct
+  fee result is recorded in decision 305.
 - **Fee paid in tUSDT** (FR-S7): code exists behind a flag that is off; the
   chain-side proof (spike S3, TESTING-FEE-USDT.md) has not been run.
 - **WalletConnect** (FR-W3): interface only, refused by config validation
@@ -892,9 +893,10 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
   uses 393 until an independent 394 metadata hash is pinned. Never reuse a
   hash from another runtime. The transaction matrix can be run with
   `npm run test:runtime-fixture -- 394 test/fixtures/metadata-394.json`.
-- **Bridge fee on top or out of the amount is unproven** (DECISIONS 193); the
-  review assumes on top. `sellAsOneApproval` stays off until the live run
-  settles it (DECISIONS 104).
+- **One-approval sell.** The direct outbound checks on `v0.19.0-testnet`
+  support adding the move fee to the amount. `sellAsOneApproval` stays off.
+  A successful live batch test and the [CEO decision on #105](https://github.com/Polkadex-Substrate/polkapool/issues/105)
+  are still required. See [Deployment requirements](TESTING-BRIDGE.md#deployment-requirements).
 - **Timeout 0** means a transfer cannot expire or receive a timeout
   refund. This applies to current testnet and planned mainnet sends.
   Earlier moves keep the window they were sent with (decisions 187 and 302).
