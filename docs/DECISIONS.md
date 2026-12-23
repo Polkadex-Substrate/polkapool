@@ -4320,3 +4320,15 @@ the same date. Each entry says what differs, why, and what follows from it.
 
     A move from Polkadex to Ethereum does not store its source block, so
     it keeps the copy action until that block is recorded.
+
+307. **The daily relayer check follows every transfer in its window (#157).**
+    It stopped at the newest delivered message and followed at most five, so
+    a later delivery could hide one the relayer had dropped, as on #104. Now
+    any message waiting over 60 minutes makes the direction WAITING, and the
+    lines name the oldest one. A counted request with no matching event, a
+    Sent log that cannot be decoded, more than 50 messages or 100 blocks with
+    requests, or reads past the shared 420 second limit are UNREADABLE and
+    never a pass. This replaces the "newest message" rule of the earlier
+    relayer check decision. The daily check looks back 336 hours. A message
+    older than that is not seen. A busy window can run out of time, which
+    fails the day rather than passing it. The app does not change.
