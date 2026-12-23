@@ -876,6 +876,27 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
     expect(stale.lines).toContain('  NOT OBSERVED: the last delivery seen is older than 24 h (--relayer-max-age-hours); the relayer may be stopped');
     expect((await relayerCheck(px, sep, { directions: ['out'], hours: 1, maxAgeHours: 48, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: later })).refusals).toEqual([]);
   });
+  test('relayerCheck: the two directions are read at the same time, in the widest log range the gateway serves (#157)', async () => {
+    const px = {
+      finalized: async () => ({ number: 10, hash: 'h10' }), block: async (n: number) => ({ number: n, hash: `h${n}` }),
+      nonce: async (b: { number: number }) => (b.number >= 5 ? 1n : 0n), time: async (b: { number: number }) => b.number * 1000,
+      requests: async () => [{ destEvm: SEPOLIA.chainId, nonce: 0n, commitment: C }], received: async () => false, relayerOf: async () => null,
+    };
+    const order: string[] = [];
+    let release = () => {};
+    const gate = new Promise<void>((go) => { release = go; });
+    const spans: number[] = [];
+    const sep = {
+      head: async () => ({ number: 5_000, time: 100_000 }), time: async (n: number) => n * 1000, handled: async () => [], sender: async () => null,
+      delivered: async () => { order.push('out waits'); await gate; return true; },
+      sent: async (from: number, to: number) => { spans.push(to - from + 1); order.push('in reads'); release(); return []; },
+    };
+    const run = relayerCheck(px, sep, { directions: ['out', 'in'], hours: 24, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000 });
+    const done = await Promise.race([run, new Promise<null>((go) => setTimeout(() => go(null), 500))]);
+    expect(done?.reports.map((x) => x.direction)).toEqual(['out', 'in']);
+    expect(order).toContain('out waits');
+    expect(Math.max(...spans)).toBe(1400);
+  });
   test('relayerCheck: a rate limited log read waits (the given sleep) and is read again (#335)', async () => {
     const px = {
       finalized: async () => ({ number: 10, hash: 'h10' }), block: async (n: number) => ({ number: n, hash: `h${n}` }),
@@ -920,13 +941,13 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
     };
     let t = 0;
     const handled = vi.fn(async () => { t += 100_000; return []; });
-    const sent = vi.fn(async () => []);
-    // Out's arrival search covers about 36,000 blocks (120 h back), 37 reads; at 100 s a read the shared 420 s budget ends it after 5.
+    const sent = vi.fn(async () => { await new Promise((go) => setTimeout(go, 20)); return []; });
+    // Out's arrival search covers about 36,000 blocks (120 h back), 26 reads; at 100 s a read the shared 420 s budget ends it after 5.
     const sep = { head: async () => ({ number: 40_000, time: 120 * 3_600_000 }), time: async () => 0, sent, delivered: async () => true, handled, sender: async () => null };
-    const r = await relayerCheck(px, sep, { directions: ['out', 'in'], hours: 1, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => t });
+    const r = await relayerCheck(px, sep, { directions: ['out', 'in'], hours: 24, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => t });
     expect(r.reports.map((x) => x.problem)).toEqual(['move.rpc', 'move.rpc']);
     expect(handled).toHaveBeenCalledTimes(5);
-    expect(sent).not.toHaveBeenCalled();
+    expect(sent.mock.calls.length).toBeLessThanOrEqual(1); // one read of in was under way; none starts past the deadline
     expect(r.refusals).toEqual(['the relayer check for out (Polkadex to Sepolia) is UNREADABLE', 'the relayer check for in (Sepolia to Polkadex) is UNREADABLE']);
   });
 });
