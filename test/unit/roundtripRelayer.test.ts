@@ -103,15 +103,22 @@ describe('out: Polkadex to Sepolia', () => {
     expect(rep.oldestPending).toEqual(rep.newest);
     expect(reads.nonce).toBeLessThan(80);
   });
-  test('a request this chain sent elsewhere is passed over; a block whose events cannot be matched steps back one nonce', async () => {
+  test('a request this chain sent elsewhere is passed over; one with no matching event makes the direction unreadable (#157)', async () => {
     const { px } = polkadex({ head: 1000, sends: { 100: [req(0, c(1))], 900: [req(1, c(2), 99)] }, empty: [] });
     const sep = sepolia({ head: 5000, delivered: [c(1)] });
     const rep = await r.outboundReport(px, sep, W);
     expect(rep.newest!.commitment).toBe(c(1));
     expect(rep.lastDelivered!.arrival).toBeNull();
     const blind = polkadex({ head: 1000, sends: { 100: [req(0, c(1))], 900: [req(1, c(2))] }, empty: [900] });
-    const rb = await r.outboundReport(blind.px, sepolia({ head: 5000, delivered: [c(1)] }), W);
-    expect(rb.newest!.commitment).toBe(c(1));
+    expect((await r.outboundReport(blind.px, sepolia({ head: 5000, delivered: [c(1)] }), W)).problem).toBe('Polkadex block 900: request 1 has no matching event');
+    // One of two requests in a block is missing: the higher one, then the lower one.
+    const two = [req(1, c(2)), req(2, c(3))];
+    for (const [kept, missing] of [[two[0]!, 2], [two[1]!, 1]] as const) {
+      const part = polkadex({ head: 1000, sends: { 100: [req(0, c(1))], 900: two } });
+      vi.mocked(part.px.requests).mockImplementation(async (b) => (b.number === 900 ? [kept] : [req(0, c(1))]));
+      const got = await r.outboundReport(part.px, sepolia({ head: 5000, delivered: [c(1), c(2), c(3)] }), W);
+      expect(got.problem).toBe(`Polkadex block 900: request ${missing} has no matching event`);
+    }
   });
   test('nothing sent in the window; more requests than the check can follow make the direction unreadable, never a pass', async () => {
     const quiet = polkadex({ head: 100_000, sends: { 10: [req(0, c(1))] } });
@@ -290,6 +297,39 @@ describe('an older transfer that is stuck is found behind a newer delivery (#157
     const sentAt = T0 + 19_700 * PX_MS;
     expect(r.verdict(rep, sentAt + 60 * MIN)).toBe('running');
     expect(r.verdict(rep, sentAt + 60 * MIN + 1)).toBe('waiting');
+  });
+  test('in: two messages in one Sepolia block: the later log is the newest', async () => {
+    const sent: SentLog[] = [{ block: 19_990, tx: '0xa', commitment: c(1) }, { block: 19_990, tx: '0xb', commitment: c(2) }];
+    const rep = await r.inboundReport(polkadex({ head: 20_000 }).px, sepolia({ head: 20_000, sent }), W);
+    expect(rep.newest?.commitment).toBe(c(2));
+    expect(rep.oldestPending?.commitment).toBe(c(1));
+  });
+  test('in: the sending time is read only for the messages the report names or that wait', async () => {
+    const sent: SentLog[] = [1, 2, 3, 4, 5].map((n) => ({ block: 19_000 + n, tx: `0x${n}`, commitment: c(n) }));
+    const sep = sepolia({ head: 20_000, sent });
+    const { px } = polkadex({ head: 20_000, receipts: { [c(1)]: 19_500, [c(3)]: 19_500, [c(4)]: 19_500, [c(5)]: 19_500 } });
+    const rep = await r.inboundReport(px, sep, W);
+    expect(rep.oldestPending?.commitment).toBe(c(2));
+    expect(vi.mocked(sep.time).mock.calls.map(([n]) => n)).toEqual([19_005, 19_002]);
+  });
+  test.each(['search', 'receipts'] as const)('out: past the shared deadline nothing more is read (%s), so the runner never has to kill the check', async (where) => {
+    let now = 0;
+    const { px } = polkadex({ head: 20_000, sends: { 19_000: [req(0, c(1))], 19_500: [req(1, c(2))] } });
+    const sep = sepolia({ head: 20_000, delivered: [c(1), c(2)] });
+    if (where === 'search') vi.mocked(px.requests).mockImplementationOnce(async () => { now = 100; return [req(1, c(2))]; });
+    else vi.mocked(sep.delivered).mockImplementationOnce(async () => { now = 100; return true; });
+    const rep = await r.outboundReport(px, sep, { ...W, now: () => now, deadline: 100 });
+    expect(rep.problem).toBe('move.rpc');
+    expect(vi.mocked(px.requests)).toHaveBeenCalledTimes(where === 'search' ? 1 : 2);
+    expect(vi.mocked(sep.delivered)).toHaveBeenCalledTimes(where === 'search' ? 0 : 1);
+  });
+  test('in: past the shared deadline no more receipts are read', async () => {
+    let now = 0;
+    const sent: SentLog[] = [{ block: 19_000, tx: '0xa', commitment: c(1) }, { block: 19_500, tx: '0xb', commitment: c(2) }];
+    const { px } = polkadex({ head: 20_000 });
+    vi.mocked(px.received).mockImplementationOnce(async () => { now = 100; return true; });
+    expect((await r.inboundReport(px, sepolia({ head: 20_000, sent }), { ...W, now: () => now, deadline: 100 })).problem).toBe('move.rpc');
+    expect(vi.mocked(px.received)).toHaveBeenCalledTimes(1);
   });
   test('more than five requests are followed, so a stuck one is not lost behind a busy hour', async () => {
     const sends: Record<number, Request[]> = { 19_000: [req(0, c(1))] };

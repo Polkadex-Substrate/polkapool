@@ -833,7 +833,7 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
           const f = p[0] as any;
           if (f.address === SEPOLIA.host) return [{ blockNumber: '0x9', transactionHash: '0xd1' }];
           return [{ blockNumber: '0x7', transactionHash: '0xs1', data: data(SEPOLIA.stateMachine, C) }, { blockNumber: '0x8', transactionHash: '0xs2', data: data('EVM-1', C) },
-            { blockNumber: '0x8', transactionHash: '0xs3', data: '0x12' }];
+            ...(f.fromBlock === '0x15' ? [{ blockNumber: '0x15', transactionHash: '0xs3', data: '0x12' }] : [])];
         }
         if (m === 'eth_getTransactionByHash') return p[0] === '0xd1' ? { from: '0xABCD' } : null;
         throw new Error(m);
@@ -846,6 +846,8 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
     expect(calls.at(-1)).toEqual(['eth_getBlockByNumber', ['0xc', false]]);
     expect(await sep.sent(1, 20)).toEqual([{ block: 7, tx: '0xs1', commitment: C }]);
     expect(calls.at(-1)![1]).toEqual([{ address: [SEPOLIA.tokens.USDT, SEPOLIA.tokens.PDEX], topics: [SENT_TOPIC], fromBlock: '0x1', toBlock: '0x14' }]);
+    // A Sent log that cannot be decoded is a problem, never a message left out (#157).
+    expect(await sep.sent(21, 22).then(() => 'read', (e: Error) => e.message)).toBe('the Sent log in Sepolia transaction 0xs3 could not be decoded');
     expect(await sep.delivered(C)).toBe(true);
     expect(await sep.handled(C.toUpperCase().replace('0X', '0x'), 2, 3)).toEqual([{ block: 9, tx: '0xd1' }]);
     expect(calls.at(-1)![1]).toEqual([{ address: SEPOLIA.host, topics: [null, C], fromBlock: '0x2', toBlock: '0x3' }]);
