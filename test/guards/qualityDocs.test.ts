@@ -25,6 +25,23 @@ describe('bridge deployment requirements', () => {
     }
   });
 
+  test('the outbound budget and readiness steps use the current evidence without overwriting the 394 fixture', () => {
+    const maintainer = read('docs/MAINTAINER-GUIDE.md');
+    const outbound = maintainer.slice(maintainer.indexOf('Polkadex to Ethereum (move out)'), maintainer.indexOf('Ethereum to Polkadex (move in)'));
+    const budget = outbound.split('bridgeBudget')[1]?.split('4. Review')[0];
+    expect.soft(budget).toContain('305');
+    expect.soft(budget).not.toContain('not yet proven');
+
+    const guide = read('docs/TESTING-BRIDGE.md');
+    const readiness = guide.slice(guide.indexOf('## Runtime 394 readiness'), guide.indexOf('## Live testnet run sheet'));
+    expect.soft(readiness).toContain('test/chain/bridge394Events.test.ts');
+    expect.soft(readiness.replace(/\s+/g, ' ')).not.toContain('replace the hand-written');
+    const writes = readiness.split('\n').filter(line => line.startsWith('node ') && line.includes('--write'));
+    expect.soft(writes).toHaveLength(1);
+    expect.soft(writes[0]).toContain('--out "$out"');
+    expect.soft(readiness).toContain('out=$(mktemp -d) &&');
+  });
+
   test('the one-approval sell is enabled per network only after the 394 run checks where BridgeFees is taken from', () => {
     const t = read('docs/TESTING-BRIDGE.md');
     const s = t.slice(t.indexOf('## Deployment requirements'), t.indexOf('## Exercise both directions'));
