@@ -72,6 +72,8 @@ describe('decoding', () => {
   test('sentData: the commitment the app reads and the destination state machine', () => {
     expect(r.sentData(sentLogData('SUBSTRATE-PDEX', c(7)))).toEqual({ commitment: c(7), dest: 'SUBSTRATE-PDEX' });
     expect(r.sentData(sentLogData('', c(8)))).toEqual({ commitment: c(8), dest: '' });
+    // An empty string is a length word with nothing after it.
+    expect(r.sentData(`0x${w(0xab)}${w(5 * 32)}${w(7 * 32)}${w(2)}${c(9).slice(2)}${w(32)}${w(0x11)}${w(0)}`)).toEqual({ commitment: c(9), dest: '' });
   });
   test('sentData: anything without that shape is null', () => {
     expect(r.sentData('0xzz')).toBeNull();
@@ -322,6 +324,17 @@ describe('an older transfer that is stuck is found behind a newer delivery (#157
     expect(rep.problem).toBe('move.rpc');
     expect(vi.mocked(px.requests)).toHaveBeenCalledTimes(where === 'search' ? 1 : 2);
     expect(vi.mocked(sep.delivered)).toHaveBeenCalledTimes(where === 'search' ? 0 : 1);
+  });
+  test.each(['out', 'in'] as const)('%s: the search for a block stops at the shared deadline too', async (way) => {
+    let now = 0, searched = 0;
+    const { px } = polkadex({ head: 20_000, sends: { 19_000: [req(0, c(1))] }, receipts: { [c(1)]: 19_500 } });
+    const before = 1; // both read the block at the start of the window first
+    vi.mocked(px.block).mockImplementation(async (n) => { if (++searched > before) now += 60; return { number: n, hash: `h${n}` }; });
+    const w = { ...W, now: () => now, deadline: 100 };
+    const sep = sepolia({ head: 20_000, sent: [{ block: 19_000, tx: '0xa', commitment: c(1) }], delivered: [c(1)] });
+    const rep = await (way === 'out' ? r.outboundReport(px, sep, w) : r.inboundReport(px, sep, w));
+    expect(rep.problem).toBe('move.rpc');
+    expect(searched).toBe(before + 2);
   });
   test('in: past the shared deadline no more receipts are read', async () => {
     let now = 0;
