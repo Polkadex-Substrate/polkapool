@@ -99,7 +99,8 @@ describe('out: Polkadex to Sepolia', () => {
     expect(rep.newest).toEqual({ commitment: c(4), sent: { block: 19_990, time: T0 + 19_990 * PX_MS, ref: 'nonce 3' }, delivered: false, arrival: null });
     expect(rep.lastDelivered).toEqual({ commitment: c(2), sent: { block: 19_500, time: sendTime, ref: 'nonce 1' }, delivered: true,
       arrival: { block: arrivalBlock, time: T0 + arrivalBlock * 12_000, relayer: '0xrelayer', ref: '0xt' } });
-    expect(sep.delivered).toHaveBeenCalledTimes(2);
+    expect(sep.delivered).toHaveBeenCalledTimes(3); // every request in the window, not only down to the newest delivery (#157)
+    expect(rep.oldestPending).toEqual(rep.newest);
     expect(reads.nonce).toBeLessThan(80);
   });
   test('a request this chain sent elsewhere is passed over; a block whose events cannot be matched steps back one nonce', async () => {
@@ -112,17 +113,20 @@ describe('out: Polkadex to Sepolia', () => {
     const rb = await r.outboundReport(blind.px, sepolia({ head: 5000, delivered: [c(1)] }), W);
     expect(rb.newest!.commitment).toBe(c(1));
   });
-  test('nothing sent in the window; at most `messages` followed; the step bound holds', async () => {
+  test('nothing sent in the window; more requests than the check can follow make the direction unreadable, never a pass', async () => {
     const quiet = polkadex({ head: 100_000, sends: { 10: [req(0, c(1))] } });
-    expect(await r.outboundReport(quiet.px, sepolia({ head: 1 }), W)).toEqual({ direction: 'out', windowHours: 72, newest: null, lastDelivered: null, problem: null });
+    expect(await r.outboundReport(quiet.px, sepolia({ head: 1 }), W)).toEqual({ direction: 'out', windowHours: 72, newest: null, lastDelivered: null, oldestPending: null, problem: null });
     const busy = polkadex({ head: 1000, sends: { 900: [req(1, c(2)), req(0, c(1)), req(2, c(3))] } });
     const sep = sepolia({ head: 10 });
-    const rep = await r.outboundReport(busy.px, sep, { ...W, messages: 2 });
-    expect(rep.newest!.commitment).toBe(c(3));
-    expect(sep.delivered).toHaveBeenCalledTimes(2);
-    expect(rep.lastDelivered).toBeNull();
+    expect((await r.outboundReport(busy.px, sep, { ...W, messages: 2 })).problem).toBe('more than 2 messages in the window; use a smaller --relayer-hours');
+    const all = await r.outboundReport(busy.px, sep, { ...W, messages: 3 });
+    expect(all.problem).toBeNull();
+    expect(all.newest!.commitment).toBe(c(3));
+    expect(all.oldestPending?.commitment).toBe(c(1));
+    expect(all.lastDelivered).toBeNull();
     const steps = polkadex({ head: 1000, sends: { 100: [req(0, c(1))], 900: [req(1, c(2), 99)] } });
-    expect((await r.outboundReport(steps.px, sepolia({ head: 10, delivered: [c(1)] }), { ...W, steps: 1 })).newest).toBeNull();
+    expect((await r.outboundReport(steps.px, sepolia({ head: 10, delivered: [c(1)] }), { ...W, steps: 1 })).problem).toBe('more than 1 blocks with requests in the window; use a smaller --relayer-hours');
+    expect((await r.outboundReport(steps.px, sepolia({ head: 10, delivered: [c(1)] }), { ...W, steps: 2 })).problem).toBeNull();
   });
   test('a read that fails is the reason the direction cannot be observed', async () => {
     const { px } = polkadex({ head: 10, fail: 'State already discarded for 0x1' });
@@ -152,18 +156,20 @@ describe('in: Sepolia to Polkadex', () => {
       arrival: { block: 29_123, time: T0 + 29_123 * PX_MS, relayer: '0xrr', ref: 'h29123' } });
     expect((sep.sent as any).mock.calls[0]).toEqual([20_001 - r.RELAYER.chunk, 20_000]); // the newest chunk of blocks first
   });
-  test('older chunks are read until enough messages are found; a receipt older than the window has no arrival block', async () => {
+  test('every chunk of the window is read; a receipt older than the window has no arrival block', async () => {
     const sent: SentLog[] = [{ block: 3, tx: '0xa', commitment: c(1) }, { block: 4, tx: '0xb', commitment: c(2) }];
     const sep = sepolia({ head: 25, sent });
     const { px } = polkadex({ head: 30_000, receipts: { [c(2)]: 0 } });
-    const rep = await r.inboundReport(px, sep, { ...W, chunk: 10, messages: 1 });
+    const rep = await r.inboundReport(px, sep, { ...W, chunk: 10 });
     expect((sep.sent as any).mock.calls).toEqual([[16, 25], [6, 15], [0, 5]]);
     expect(rep.newest!.commitment).toBe(c(2));
     expect(rep.lastDelivered!.arrival).toBeNull();
+    expect(rep.oldestPending?.commitment).toBe(c(1));
+    expect((await r.inboundReport(px, sep, { ...W, chunk: 10, messages: 1 })).problem).toBe('more than 1 messages in the window; use a smaller --relayer-hours');
   });
   test('nothing sent; a failed read', async () => {
     const { px } = polkadex({ head: 10 });
-    expect(await r.inboundReport(px, sepolia({ head: 10 }), W)).toEqual({ direction: 'in', windowHours: 72, newest: null, lastDelivered: null, problem: null });
+    expect(await r.inboundReport(px, sepolia({ head: 10 }), W)).toEqual({ direction: 'in', windowHours: 72, newest: null, lastDelivered: null, oldestPending: null, problem: null });
     expect((await r.inboundReport(px, sepolia({ head: 10, fail: 'move.rpc' }), W)).problem).toBe('move.rpc');
   });
 });
@@ -171,7 +177,7 @@ describe('in: Sepolia to Polkadex', () => {
 describe('verdict, lines and refusals', () => {
   const NOW = T0 + 10 * 3_600_000;
   const msg = (at: number, delivered: boolean, arrival: r.Arrival | null = null): r.Message => ({ commitment: c(at), sent: { block: at, time: T0 + at * 60_000, ref: `ref ${at}` }, delivered, arrival });
-  const rep = (over: Partial<r.DirectionReport>): r.DirectionReport => ({ direction: 'out', windowHours: 72, newest: null, lastDelivered: null, problem: null, ...over });
+  const rep = (over: Partial<r.DirectionReport>): r.DirectionReport => ({ direction: 'out', windowHours: 72, newest: null, lastDelivered: null, oldestPending: over.newest && !over.newest.delivered ? over.newest : null, problem: null, ...over });
   test('running, waiting, not observed, unreadable', () => {
     const done = msg(500, true);
     expect(r.verdict(rep({ newest: done, lastDelivered: done }), NOW)).toBe('running');
@@ -195,7 +201,7 @@ describe('verdict, lines and refusals', () => {
     expect(inLines[2]).toMatch(/^ {2}arrived in Polkadex block 77 at .*after sending$/);
     expect(inLines[3]).toBe(`  newest message: sent in Sepolia block 500 at 2026-12-01T08:20:00.000Z, not delivered 100 min later, commitment ${c(500)}`);
     expect(inLines[4]).toMatch(/^ {2}check by hand: recent ismp\.PostRequestHandled/);
-    expect(inLines[5]).toBe('  WAITING: the newest message has waited over 60 min; the relayer may be stopped');
+    expect(inLines[5]).toBe('  WAITING: a message has waited over 60 min; the relayer may be stopped or may have dropped it');
     expect(r.reportLines(rep({ newest: d, lastDelivered: d, direction: 'in' }), NOW)[2]).toBe('  arrived in Polkadex block 77 at 2026-12-01T08:51:12.000Z, 31.2 min after sending, relayer 0xrelayer');
     const noArrival = msg(500, true);
     expect(r.reportLines(rep({ newest: noArrival, lastDelivered: noArrival }), NOW)[2]).toBe('  delivered (the Sepolia receipt exists), arrival block not found in the window');
@@ -247,9 +253,51 @@ describe('verdict, lines and refusals', () => {
     expect(lines.at(-2)).toMatch(/^ {2}check by hand: /);
     expect(lines.at(-1)).toBe('  NOT OBSERVED: the last delivery seen is older than 24 h (--relayer-max-age-hours); the relayer may be stopped');
     expect(r.reportLines(rep({ newest: old, lastDelivered: old }), LATER, { maxAgeHours: 48 }).at(-1)).toBe('  RUNNING: the relayer delivered in this direction within the last 48 h');
-    expect(r.reportLines(rep({ newest: msg(2000, false), lastDelivered: old }), LATER, { stuckMinutes: 30 }).at(-1)).toBe('  WAITING: the newest message has waited over 30 min; the relayer may be stopped');
+    expect(r.reportLines(rep({ newest: msg(2000, false), lastDelivered: old }), LATER, { stuckMinutes: 30 }).at(-1)).toBe('  WAITING: a message has waited over 30 min; the relayer may be stopped or may have dropped it');
     expect(r.relayerRefusals([rep({ newest: old, lastDelivered: old })], ['out'], LATER)).toEqual(['the relayer check for out (Polkadex to Sepolia) is NOT OBSERVED']);
     expect(r.relayerRefusals([rep({ newest: old, lastDelivered: old })], ['out'], LATER, { maxAgeHours: 48 })).toEqual([]);
+  });
+});
+
+describe('an older transfer that is stuck is found behind a newer delivery (#157)', () => {
+  const MIN = 60_000;
+  test('out: the newest request arrived, an older one did not: WAITING, and the lines name the older one', async () => {
+    const { px } = polkadex({ head: 20_000, sends: { 19_000: [req(0, c(1))], 19_300: [req(1, c(2))], 19_900: [req(2, c(3))] } });
+    const sep = sepolia({ head: 20_000, delivered: [c(1), c(3)], handled: { [c(3)]: [{ block: 19_920, tx: '0xt' }] } });
+    const now = T0 + 20_000 * PX_MS;
+    const rep = await r.outboundReport(px, sep, W);
+    expect(rep.newest).toMatchObject({ commitment: c(3), delivered: true });
+    expect(rep.lastDelivered?.commitment).toBe(c(3));
+    expect(rep.oldestPending).toMatchObject({ commitment: c(2), delivered: false });
+    expect(r.verdict(rep, now)).toBe('waiting');
+    expect(r.relayerRefusals([rep], ['out'], now)).toEqual(['the relayer check for out (Polkadex to Sepolia) is WAITING']);
+    const lines = r.reportLines(rep, now);
+    expect(lines).toContain(`  oldest message not delivered: sent in Polkadex block 19300 at ${new Date(T0 + 19_300 * PX_MS).toISOString()}, not delivered 140 min later, commitment ${c(2)}`);
+    expect(lines.at(-1)).toBe('  WAITING: a message has waited over 60 min; the relayer may be stopped or may have dropped it');
+  });
+  test('in: the newest message arrived, an older one did not: WAITING', async () => {
+    const sent: SentLog[] = [{ block: 19_300, tx: '0xstuck', commitment: c(2) }, { block: 19_900, tx: '0xnew', commitment: c(3) }];
+    const { px } = polkadex({ head: 20_000, receipts: { [c(3)]: 19_930 } });
+    const rep = await r.inboundReport(px, sepolia({ head: 20_000, sent }), W);
+    expect(rep.lastDelivered?.commitment).toBe(c(3));
+    expect(rep.oldestPending).toMatchObject({ commitment: c(2), sent: { ref: '0xstuck' } });
+    expect(r.verdict(rep, T0 + 20_000 * PX_MS)).toBe('waiting');
+  });
+  test('the oldest one decides when several wait; exactly 60 minutes is not yet too long', async () => {
+    const { px } = polkadex({ head: 20_000, sends: { 19_700: [req(0, c(1))], 19_800: [req(1, c(2))], 19_900: [req(2, c(3))] } });
+    const rep = await r.outboundReport(px, sepolia({ head: 20_000, delivered: [c(3)] }), W);
+    expect(rep.oldestPending?.commitment).toBe(c(1));
+    const sentAt = T0 + 19_700 * PX_MS;
+    expect(r.verdict(rep, sentAt + 60 * MIN)).toBe('running');
+    expect(r.verdict(rep, sentAt + 60 * MIN + 1)).toBe('waiting');
+  });
+  test('more than five requests are followed, so a stuck one is not lost behind a busy hour', async () => {
+    const sends: Record<number, Request[]> = { 19_000: [req(0, c(1))] };
+    for (let n = 1; n <= 8; n++) sends[19_800 + n * 10] = [req(n, c(n + 1))];
+    const { px } = polkadex({ head: 20_000, sends });
+    const rep = await r.outboundReport(px, sepolia({ head: 20_000, delivered: [2, 3, 4, 5, 6, 7, 8, 9].map(c) }), W);
+    expect(rep.problem).toBeNull();
+    expect(rep.oldestPending?.commitment).toBe(c(1));
   });
 });
 
