@@ -263,12 +263,13 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .icon-button:hover, .icon-button[aria-expanded="true"] { background: var(--panel); color: var(--text); }
 
 .pill-button {
-  position: relative; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px;
+  display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px;
   border: 0; border-radius: 999px; background: var(--violet-soft); color: var(--text);
   font-size: 12px; font-weight: 700;
 }
-/* The touch area is 44px high; the button keeps its size so the balance row stays compact. */
-.pill-button::after { content: ''; position: absolute; inset: -6px -4px -12px; }
+/* Max: a 44px touch area around a button that keeps its size, so the balance row stays compact. */
+.panel-bottom .pill-button { position: relative; }
+.panel-bottom .pill-button::after { content: ''; position: absolute; inset: -6px -4px -12px; }
 .pill-button:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--violet); color: var(--text); }
 .pill-button:disabled, .pill-button[aria-disabled="true"] { background: var(--panel-2); color: var(--text-3); }
 
@@ -531,8 +532,9 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
   flex: none; display: inline-flex; align-items: center; gap: 8px;
   padding: 5px 12px 5px 5px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--border);
-  font-size: 16px; font-weight: 600; white-space: nowrap;
+  font-size: 16px; font-weight: 600; white-space: normal; max-width: 100%; overflow-wrap: anywhere;
 }
+.token-chip .token-identity { min-width: 0; }
 .panel-main:has(.local-token) { position: relative; }
 .local-token { display: inline-flex; min-width: 0; max-width: 100%; align-self: flex-start; }
 @media (max-width: 699px) {
