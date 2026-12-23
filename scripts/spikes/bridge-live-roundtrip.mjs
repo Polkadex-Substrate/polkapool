@@ -835,8 +835,10 @@ export function sepoliaHistory(evm, bridge) {
  */
 export async function relayerCheck(px, sep, o) {
   // One deadline for every read in both directions, inside the daily runner's 600 s kill (#335 review).
-  const w = { hours: o.hours, polkadexBlockMs: o.polkadexBlockMs, chainId: o.chainId, sleep: o.sleep ?? sleep, now: o.now, deadline: o.now() + relayer.RELAYER.scanMs };
-  const reports = [await relayer.outboundReport(px, sep, w), await relayer.inboundReport(px, sep, w)];
+  const w = { hours: o.hours, chunk: relayer.RELAYER.widestChunk, polkadexBlockMs: o.polkadexBlockMs, chainId: o.chainId, sleep: o.sleep ?? sleep, now: o.now, deadline: o.now() + relayer.RELAYER.scanMs };
+  // Both directions at once: the Sepolia transport still spaces every read, and the Polkadex searches run in its waits.
+  // One after the other took 6 min 58 s over 336 h on 2026-12-23, close to the deadline (#157).
+  const reports = await Promise.all([relayer.outboundReport(px, sep, w), relayer.inboundReport(px, sep, w)]);
   const now = o.now(), limits = { maxAgeHours: o.maxAgeHours };
   return {
     reports,

@@ -67,6 +67,8 @@ export const RELAYER = Object.freeze({
   maxAgeHours: 24, maxMaxAgeHours: 720,
   /** Sepolia blocks per eth_getLogs query: the public gateway refuses more than 1,400 without an access key (#335). Sepolia makes a block every 12 s. */
   chunk: 1000, sepoliaBlockMs: 12_000,
+  /** The widest range that gateway serves; a refusal still halves it. The script reads in this one to finish in time (#157). */
+  widestChunk: 1400,
   /**
    * A range refusal halves the chunk, down to this many blocks (the gateway's cap can change, #335). Not lower: at
    * the daily transport's 2 s a read, a 336 h window (100,800 blocks) in 500 block reads already takes about 400 s.
