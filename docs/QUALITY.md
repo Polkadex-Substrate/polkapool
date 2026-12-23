@@ -15,8 +15,8 @@ request run exercises the proposed merge. Repeat on the selected release
 revision after merge, and whenever the candidate changes.
 
 The normal browser run skips 25 Sprint 4 and 27 Sprint 5 cases. The inventory
-runs both suites with simulated wallets and networks. It requires the 50
-runnable cases and the 230 PNGs in the [capture list](../scripts/ci/release-screens.json),
+runs both suites with simulated wallets and networks. It requires the 51
+runnable cases and the 234 PNGs in the [capture list](../scripts/ci/release-screens.json),
 including desktop and phone pairs,
 viewport and full-page views, and the two close-ups. The index lists the
 SHA-256 of each image. Review viewport images for focus and obscured controls
@@ -40,10 +40,12 @@ Sprint 5 screen 15 starts with a simulated arrival at the time the Buy
 route opens. The viewport shows focus on the Swap heading. Check the
 full-page image for a single Buy title followed by the Swap subheading.
 
-Two Sprint 4 cases need separate evidence. Screen 10 covers a changing
-transfer with a screen reader. Screen 29 needs a custom review window.
-Follow the operator plan for these captures. A passing inventory alone
-cannot complete release or design approval.
+Sprint 4 screen 10 shows Latest move changing from Sent to Received when
+a simulated receipt arrives. The test checks the same live region before
+and after the update. The index keeps a separate manual check for speech.
+Record the browser and screen reader versions and what was announced.
+Screen 29 needs a separate test build with a one-hour window. A passing
+inventory alone cannot complete release or design approval.
 
 ## Browser tests (`npm run test:e2e`)
 

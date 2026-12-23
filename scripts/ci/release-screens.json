@@ -9,6 +9,8 @@
     "7-across-fee-changed",
     "8-across-route-unchecked",
     "9-across-form-both-directions",
+    "10-across-sent",
+    "10-across-received",
     "11-activity-two-moves",
     "12-activity-dismiss-pressed",
     "13-activity-after-remove",

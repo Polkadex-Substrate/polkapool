@@ -9,7 +9,7 @@ const report = JSON.parse(readFileSync('screen-results.json', 'utf8'));
 const fail = message => { throw new Error('Screen inventory: ' + message); };
 if (!/^[a-f0-9]{40}$/.test(commit ?? '')) fail('missing checkout SHA');
 const { expected, unexpected, skipped, flaky } = report.stats;
-if (expected !== 50 || skipped !== 2 || unexpected || flaky) fail('expected 50 passes and 2 classified skips');
+if (expected !== 51 || skipped !== 1 || unexpected || flaky) fail('expected 51 passes and 1 classified skip');
 
 const pending = [];
 let passed = 0;
@@ -28,7 +28,7 @@ function visit(suite) {
 }
 report.suites.forEach(visit);
 if (passed !== expected) fail('inconsistent test results');
-const required = ['4/10', '4/29'];
+const required = ['4/29'];
 if (pending.map(row => row.id).sort().join() !== required.sort().join()) fail('unexpected skipped cases');
 
 const states = JSON.parse(readFileSync(new URL('./release-screens.json', import.meta.url), 'utf8'));
@@ -49,7 +49,9 @@ const images = names.sort().map(file => {
   return { file, sha256: createHash('sha256').update(bytes).digest('hex') };
 });
 if (files.size) fail('unexpected images ' + [...files].join(', '));
-const inventory = { commit, passed: expected, pending, images };
+const manual = [{ id: '4/10', check: 'Verify the spoken status change with a screen reader.' }];
+const inventory = { commit, passed: expected, pending, manual, images };
 writeFileSync(join(dir, 'index.json'), JSON.stringify(inventory, null, 2) + '\n');
-console.log(commit, expected, 'passed,', images.length, 'images. Still needed on a live or staged route:');
+console.log(commit, expected, 'passed,', images.length, 'images. Outstanding capture and manual checks');
 for (const row of pending) console.log(row.id, row.title);
+for (const row of manual) console.log(row.id, row.check);
