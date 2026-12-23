@@ -36,3 +36,19 @@ test('the pool risk keeps the caution colour in the review', () => {
   expect(line).toContain('info-chip caution');
   expect(decls('.info-chip.caution')).toMatchObject({ background: 'var(--warning-soft)', color: 'var(--warning)' });
 });
+
+// CI run 922: at 320 px with 200% text the taller status made the sticky header reach the Feedback tab and cover a
+// warning. The two status lines were 11 px at 1.35 before; at 12 px they must take no more height on a phone.
+test('the network status on a phone is no taller than before at 12 px', () => {
+  let size = 0, line = 0;
+  sheet.walkAtRules('media', m => {
+    if (m.params !== '(max-width: 420px)') return;
+    m.walkRules('.network-connection', r => r.walkDecls(d => {
+      if (d.prop === 'font-size') size = Number.parseFloat(d.value);
+      if (d.prop === 'line-height') line = Number.parseFloat(d.value);
+    }));
+  });
+  expect(size).toBe(12);
+  expect(line).toBeGreaterThanOrEqual(1.2);
+  expect(size * line).toBeLessThanOrEqual(11 * 1.35);
+});
