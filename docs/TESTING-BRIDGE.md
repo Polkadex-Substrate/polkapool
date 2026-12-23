@@ -40,7 +40,13 @@ anyone tests a transfer, run the read-only check from the repository root:
 
 ```sh
 node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
-node --experimental-strip-types scripts/spikes/bridge-394-check.mjs --write
+```
+
+To save a fresh v14 capture separately, run this optional command.
+
+```sh
+out=$(mktemp -d) &&
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs --write --out "$out"
 ```
 
 It needs no wallet and no secret, and sends nothing. It prints the spec
@@ -50,13 +56,14 @@ the HFT registrations for Sepolia and so which local asset an arrival of the
 tUSDT contract mints (it must be `777001`, the pool asset; on 393 it was `6`);
 the `send` call signature (recipient and timeout types); and READY or NOT
 READY. It exits 0 only when the gate would open, both PDEX and the pool
-USDT are registered both ways and both have a bridge fee set. The second line also writes
-`test/fixtures/metadata-394.json` (named after the spec the chain runs), with
-the v14 metadata only. Since issue #101 the committed file is the capture of
-block 149531 with v14, v15 and v16 metadata, so give `--write` another
-directory with `--out` and keep the committed file. Then replace the
-hand-written `TokenSent` fixture as described below. Send the full output to the CTO team before the bridge is
-tested for real.
+USDT are registered both ways and both have a bridge fee set.
+
+The optional command writes `metadata-394.json` for spec 394 in the new
+temporary directory. Keep the committed capture of block 149531, which
+includes v14, v15 and v16 (#101). Running `--write` without `--out` can
+overwrite that fixture. Check the event layout with
+[test/chain/bridge394Events.test.ts](../test/chain/bridge394Events.test.ts).
+Share the readiness output privately with the CTO team before live testing.
 
 The first run on 2026-11-09 printed "registered but does not map back; NOT
 READY" for both tokens. That was the check misreading storage, not the
@@ -91,10 +98,10 @@ What the 1 tUSDT fee means: it is the Polkadex side's fee for moving tUSDT
 out, set by governance and read live at every review. The app shows it as
 "Move fee", adds it to the amount ("Amount plus move fee") and requires your
 tUSDT balance to cover amount + 1 tUSDT + the token minimum, plus PDEX for
-the network fee. It assumes the chain takes the fee on top of the amount;
-this run is where that is confirmed. If the connected account is the fee
-collector, the fee shows as 0. Moving in, the fee is the Sepolia contract's
-own `feeOf`, shown in that review.
+the network fee. Check that the chain takes the fee on top of the amount
+on the build under test (see [Deployment requirements](#deployment-requirements)).
+If the connected account is the fee collector, the fee shows as 0. Moving in,
+the fee is the Sepolia contract's own `feeOf`, shown in that review.
 
 Timeout 0: testnet sends carry timeout 0, which in Hyperbridge means no
 deadline. A transfer cannot expire, is never refunded by timeout, and the
@@ -529,19 +536,26 @@ gas pricing.
 - Consensus clients and the relayer must actually deliver messages. Their
   operation is not established by the static registration check; verify it
   with the small transfers below.
-- Before `sellAsOneApproval` is turned on for any network (it is off by
-  default everywhere, DECISIONS 104): on that network's release 394 runtime,
-  read where `IsmpParams.BridgeFees` is taken from on a
-  `hyperFungibleToken.send`: which asset (the moved token or PDEX), from
-  whom, and whether it is taken on top of `amount` or out of `amount`. The
-  app assumes a flat fee in the moved token, taken from the sender on top of
-  `amount`; the vendored spec 393 pallet charges no token fee at all, so
-  nothing in this repo proves the assumption. If the fee is taken out of
-  `amount`, "Arrives at least" on the sell review overstates by the fee; if
-  it is taken in PDEX, the PDEX budget is short. Also replace the
-  hand-written `TokenSent` fixture in `test/chain/sellBatch.test.ts` with
-  one decoded from the real 394 metadata (field order `from, to, amount,
-  dest, commitment`), and only then set the flag for that network.
+- **Direct moves.** The [22 December operator report on #104](https://github.com/Polkadex-Substrate/polkapool/issues/104#issuecomment-7957708906)
+  supports the review calculation for outbound tUSDT and PDEX on
+  `v0.19.0-testnet`. The sender paid the move fee in the moved token
+  on top of the amount. Before enabling the batch on any network, verify
+  `hyperFungibleToken.send` on that network's 394 runtime. Read
+  `IsmpParams.BridgeFees` and `FeeCollector` for the route. Check who
+  pays the fee and which token covers it. Compare both
+  balance changes in common units, accounting for network and delivery
+  fees separately. If the fee comes out of the amount, the review
+  overstates the arrival. If the fee uses a different token, check the
+  budget for that token. Treat overlapping wallet activity as inconclusive.
+- **Event layout.** [test/chain/bridge394Events.test.ts](../test/chain/bridge394Events.test.ts)
+  decodes `TokenSent` and `BridgeFeePaid` using the recorded 394 metadata
+  (decision 193). This checks the fields. Confirm fee placement from
+  balances and receipts.
+- **One-approval sell.** `sellAsOneApproval` stays off. Direct transfers
+  cannot qualify a swap and send in one batch. A successful authorized
+  live batch test must reconcile the swap output, amount sent, move fee,
+  leftover and destination receipt. Keep the [CEO decision on #105](https://github.com/Polkadex-Substrate/polkapool/issues/105)
+  separate from the evidence. Mainnet needs its own evidence.
 
 Runtime/contract reference: the node's
 [HFT pallet](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/vendor/pallet-hyper-fungible-token/src/lib.rs),
@@ -716,7 +730,7 @@ to a spec 393 fixture, check for "Needs the next network upgrade. Not open yet."
   each leg and check that the move resumes from its record and the swap
   from its checkpoint.
 - **Sell as one approval** (flag `sellAsOneApproval`, off on every network
-  until the release 394 fee check in Deployment requirements). Needs
+  pending the checks and decision in Deployment requirements). Needs
   the flag, `routeSell`, `utility` and `hyperFungibleToken` in the runtime and
   release 394. Check: the review shows PDEX sold, what arrives on Sepolia, what
   stays as USDT at the current price, the price protection and the fees; one

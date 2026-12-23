@@ -4296,7 +4296,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     The wallet menu and Pool keep "Connect wallet". Move keeps "Enter an
     amount". The CEO retained "Copy" under decision 118.
 
-305. **Explorer links name the final block and stay on one network (#123).**
+305. **Retain the direct transfer fee calculation on testnet (#104).**
+    The [22 December 2026 report](https://github.com/Polkadex-Substrate/polkapool/issues/104#issuecomment-7957708906)
+    on `v0.19.0-testnet` supports the assumption in decisions 104 and 193
+    for direct transfers from Polkadex testnet to Sepolia. The sender's
+    debit covers the sent amount plus the move fee in the same token.
+    The reported tUSDT and PDEX balances reconcile after converting PDEX
+    units and accounting for both network fees. The review and budget
+    need no change for these samples. The [earlier sample](https://github.com/Polkadex-Substrate/polkapool/issues/104#issuecomment-7869263595)
+    still has one inconclusive outbound leg due to other wallet activity.
+    The one-approval sell stays off pending live batch verification and
+    [#105](https://github.com/Polkadex-Substrate/polkapool/issues/105).
+    This evidence grants no route or mainnet approval.
+
+306. **Explorer links name the final block and stay on one network (#123).**
     The public explorer finds a transaction by block number and hash
     (`/tx/<block>/<hash>`); a hash alone opens an error page. The app
     keeps the including block's number beside its hash and links a
