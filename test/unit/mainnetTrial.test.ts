@@ -67,6 +67,15 @@ describe('the limit of each swap', () => {
     expect(buy(9_900_000n, o)).toBeNull(); // at most 9.9495
     expect(buy(9_990_000n, o)).toMatchObject(cap); // at most 10.03995
   });
+  test('selling PDEX for an exact amount counts that amount, never the PDEX', () => {
+    const o = (out: bigint) => ({ kind: 'exactOut' as const, typedDecimals: 6, amount: { ok: true as const, value: out }, quote: { amountIn: 50n * P, amountOut: out } });
+    expect(swap(o(10_000_000n))).toBeNull();
+    expect(swap(o(10_000_001n))).toMatchObject(cap);
+  });
+  test('the limit is named before a balance that is too low, so nobody is told an amount the limit refuses', () => {
+    expect(buy(60_000_000n)).toMatchObject(cap);
+    expect(buy(60_000_000n, { balances: null, fee: null })).toMatchObject(cap);
+  });
   test('the reviewed call counts too when the fresh price is lower', () => {
     expect(buy(9_000_000n, { signed: { spend: 10_000_001n, leastOut: P } })).toMatchObject(cap);
   });
@@ -116,6 +125,6 @@ describe('the settings', () => {
   test('the copy says it plainly', () => {
     const copy = COPY as Record<string, string>;
     expect(copy['trial.wallet']).toBe('Only test wallets can trade for now.');
-    expect(copy['trial.cap']).toBe('During this test each swap is limited to {cap}.');
+    expect(copy['trial.cap']).toBe('During this test each swap is limited to {cap}, with price protection counted.');
   });
 });

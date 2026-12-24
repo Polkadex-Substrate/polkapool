@@ -62,19 +62,27 @@ describe('swap', () => {
     const s = await swap(listed(), '10');
     expect(s.issue()).toBeNull(); s.ctl.openReview(); await s.ctl.confirm(); expect(s.f.sent).toHaveLength(1);
   });
+  test('a new block does not switch the button on for an amount over the limit', async () => {
+    const s = await swap(listed(), '100'); expect(s.issue()).toBe('trialCap');
+    s.f.emitHead(11);
+    expect(s.issue()).toBe('trialCap'); expect(s.ctl.getSnapshot().reviewWait).toBeNull();
+    await flush(); expect(s.issue()).toBe('trialCap');
+    s.ctl.setText('10'); s.timers.runAll(); await flush(); expect(s.issue()).toBeNull();
+  });
   test('taken off the list while the review is open: nothing is sent', async () => {
     const s = await swap(listed(), '10'); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
     s.net.trial = { ...listed(), wallets: [] };
     await s.ctl.confirm(); expect(s.f.sent).toHaveLength(0);
   });
   test.each([
-    ['PDEX in', '10', {}], ['USDT in', '2', { from: 'USDT' as const }], ['exact PDEX out', '5', { from: 'USDT' as const, kind: 'exactOut' as const }],
+    ['PDEX in', '10', {}], ['USDT in', '2', { from: 'USDT' as const }], ['exact PDEX out', '5', { from: 'USDT' as const, kind: 'exactOut' as const }], ['exact USDT out', '2', { kind: 'exactOut' as const }],
   ])('the last guard before the wallet checks the list and the limit again (%s)', async (_name, text, o) => {
     const s = await swap(listed(), text, o); expect(s.issue()).toBeNull(); s.ctl.openReview(); await s.ctl.confirm();
     const { plan, h } = s.f.sent[0]!; const guard = h.beforeWallet!;
     if (!('path' in plan)) throw new Error('not a swap');
     const usdt = plan.path[0] === 'Native' ? plan.amountOut : plan.kind === 'exactIn' ? plan.amountIn : plan.amountInMax;
     expect(() => guard()).not.toThrow();
+    if (text === '2') expect(usdt).toBe(2_000_000n);
     s.net.trial = listed(usdt); expect(() => guard()).not.toThrow();
     s.net.trial = listed(usdt - 1n); expect(() => guard()).toThrow();
   });
