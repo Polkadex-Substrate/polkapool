@@ -22,7 +22,7 @@ function ctx(o: Partial<PreflightContext> = {}): PreflightContext {
     minBalances: { PDEX: P, USDT: 1n }, keepAlive: true, fee: FEE, feeBufferBps: 2000,
     feeInUsdt: { allowed: false, usdtForFee: null },
     integrity: { block: null, review: false, singleSource: false, deviation: 'ok', shownDeviationBps: null },
-    singleSourceCapUsdt: null, ...o,
+    singleSourceCapUsdt: null, trial: null, ...o,
   };
 }
 const first = (c: PreflightContext) => preflightSwap(c).issues[0] ?? null;

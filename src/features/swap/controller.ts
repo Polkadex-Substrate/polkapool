@@ -26,6 +26,7 @@ import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
 import { legInBlock, supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
+import { planUsdt, trialRefusal } from '../../core/trial.ts';
 import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
 import { readFeePaid, readSwapExecuted, type SwapWant } from '../../chain/events.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
@@ -141,8 +142,8 @@ export function pairBlocked(check: PreflightResult): boolean {
   ].includes(i.code));
 }
 
-/** The blocks for an amount that the balances cannot cover with the fee (issue 329). */
-const OVER_BALANCE: readonly PreflightCode[] = ['notEnough', 'keepMin', 'feeShort'];
+/** The blocks for an amount that the balances cannot cover with the fee (issue 329), or that the limited test refuses. */
+const OVER_BALANCE: readonly PreflightCode[] = ['notEnough', 'keepMin', 'feeShort', 'trialCap'];
 
 const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
 const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
@@ -747,6 +748,7 @@ export class SwapController {
         beforeWallet: () => {
           if (this.stopped) refusal = APPROVAL_INVALID;
           else if (this.account?.address !== account.address || this.account.source !== account.source) refusal = APPROVAL_ACCOUNT;
+          else if (trialRefusal(this.d.net.trial, account.address, planUsdt(r.plan))) refusal = APPROVAL_INVALID;
           else if (!this.d.statusAllows() || (r.routeAllows && !r.routeAllows())) refusal = statusRefusal(this.d.hasRecentStatus);
           if (refusal) throw new Error('Cancelled before wallet approval');
         },
@@ -870,6 +872,7 @@ export class SwapController {
       feeInUsdt: { allowed: false, usdtForFee: null }, // FR-S7 stays behind its flag (off) until spike S3 proves the wallets
       integrity,
       singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
+      trial: net.trial,
       signed,
     });
   }

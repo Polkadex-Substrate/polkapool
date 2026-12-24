@@ -1269,3 +1269,26 @@ every Worker of the account, and they do not wait for the checks.
   `testnet.log` (one line per deploy), `testnet-status.json` and
   `testnet-status.log` (the last status file this Mac published, and one line
   per publish).
+
+## 11b. The limited mainnet test
+
+Before the launch, a few wallets try real swaps (DECISIONS 309). The settings
+are in `MAINNET.trial` in `src/config/networks.ts`.
+
+- **Add a wallet**: put its Polkadex address (it starts with `es`) in
+  `wallets`, open a pull request and deploy. The repository is public, so use
+  a wallet made for the test.
+- **Stop the test**: publish a halt (section 7). It is faster than a deploy,
+  and withdrawals keep working. A tab that is already open keeps the old
+  wallet list until it is loaded again, but it does read the halt.
+- **The limit**: 10 USDT a swap. It counts one swap, not a day. A sale can
+  bring in slightly more than quoted when the price improves.
+- **Deposits have no limit** for a listed wallet. The app cannot make the first
+  deposit into an empty pool (DECISIONS 63), so that is done with another tool.
+- **What it does not do**: it limits this app, not the pool. Keep the pool
+  small while the test runs.
+- **At launch**: `trial: null`, decided by the CEO. A test pins the value, so
+  the change is always visible in review.
+
+Trading starts only when section 11 passes: the USDT asset, the pool, the
+status keys and the other values must exist first.

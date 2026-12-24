@@ -121,7 +121,7 @@ export async function dryRunReport(session, opts, hash) {
         configOk: problems.length === 0, approvalsAllowed: true, poolCapability: session.capabilities().pool.ok && net.pool.lpTokenId !== null,
         connection: session.state(), pool: poolKind,
         state, fresh: true, protection: { bps: opts.protectionBps, valid: true }, account: opts.address, recipientValid: true,
-        integrity, balances, signingIssue: null, minBalances, feeBufferBps: net.limits.feeBufferBps, pair, maxConsumers: session.maxConsumers(),
+        integrity, balances, signingIssue: null, minBalances, feeBufferBps: net.limits.feeBufferBps, pair, maxConsumers: session.maxConsumers(), trial: net.trial,
     };
     /** @param {import('../../src/core/pool/preflight.ts').PoolIssue | null} issue */
     const verdict = (issue) => {

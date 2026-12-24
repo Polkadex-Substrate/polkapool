@@ -129,7 +129,7 @@ export async function dryRunReport(session, opts, hash) {
         pool: 'ok', reserves: { in: q.reserveIn, out: q.reserveOut }, kind: 'exactIn', from: opts.from, to, typedDecimals: dec(opts.from), amount,
         protection: { bps: opts.protectionBps, valid: true }, quote: q, quoteFresh: true, account: opts.address, recipientValid: true, balances,
         minBalances: { PDEX: net.assets.PDEX.minBalance, USDT: usdtAsset.minBalance }, keepAlive: true, fee: fee ?? 'failed',
-        feeBufferBps: net.limits.feeBufferBps, feeInUsdt: { allowed: false, usdtForFee: null }, integrity, singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
+        feeBufferBps: net.limits.feeBufferBps, feeInUsdt: { allowed: false, usdtForFee: null }, integrity, singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt, trial: net.trial,
     });
     const issue = pre.issues[0];
     if (issue) { const tx = issueText(net, issue); say(`pre-flight: the app would NOT open the wallet: ${tx.main}${tx.second ? ` ${tx.second}` : ''} [${issue.code}]`); }

@@ -9,6 +9,8 @@ import { capProblems } from '../core/bridge/caps.ts';
 import { POLKADEX_EXPLORER_URL, type AssetConfig, type PolkadexNetworkConfig } from './networks.ts';
 
 const GENESIS_RE = /^0x[0-9a-f]{64}$/;
+/** Prefix 88 addresses start with es and have 49 characters. */
+const POLKADEX_ADDRESS_RE = /^es[1-9A-HJ-NP-Za-km-z]{47}$/;
 
 /**
  * Patterns that mean an API key or account token sits in a URL. Mirrors
@@ -133,6 +135,14 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
   const cap = c.limits.singleSourceSwapCapUsdt;
   if (cap !== null && (typeof cap !== 'bigint' || cap <= 0n || cap > U128_MAX)) {
     out.push('limits.singleSourceSwapCapUsdt must be null or a positive u128');
+  }
+  if (c.trial !== null) {
+    const { wallets, maxSwapUsdt } = c.trial;
+    // The shape only: a mistyped address matches no wallet, and a unit test checks the checksums of the shipped list.
+    wallets.forEach((w, i) => { if (!POLKADEX_ADDRESS_RE.test(w)) out.push(`trial.wallets[${i}] is not a Polkadex address`); });
+    if (new Set(wallets).size !== wallets.length) out.push('trial.wallets has a duplicate');
+    if (typeof maxSwapUsdt !== 'bigint' || maxSwapUsdt <= 0n || maxSwapUsdt > U128_MAX) out.push('trial.maxSwapUsdt must be a positive u128');
+    if (c.bridge !== null) out.push('trial is on with a bridge; transfers do not check the wallet list');
   }
   if (c.faucetUrl !== null) checkFaucet(c.faucetUrl, c.isTestnet, out);
   try { new URL(c.siteUrl); } catch { out.push('siteUrl is not a URL'); }
