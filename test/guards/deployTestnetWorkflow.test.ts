@@ -298,12 +298,21 @@ describe('no other workflow can reach the testnet Environment or its secret (rev
     for (const f of files) expect(() => readWorkflow(join(WORKFLOWS, f)), f).not.toThrow();
   });
   test('only deploy-testnet.yml names an environment, a secret, an Environment variable or the testnet deploy token', () => {
-    for (const f of files.filter((x) => x !== 'deploy-testnet.yml')) {
+    // deploy-preview.yml is the one exception (DECISIONS 308); the next test holds it to its own.
+    for (const f of files.filter((x) => x !== 'deploy-testnet.yml' && x !== 'deploy-preview.yml')) {
       const w = readWorkflow(join(WORKFLOWS, f));
       for (const [name, j] of Object.entries(w.jobs)) expect(j.environment, `${f} job ${name}`).toBeUndefined();
       const text = readFileSync(join(WORKFLOWS, f), 'utf8');
       expect(text, f).not.toMatch(/secrets\.|vars\.|environment:|CLOUDFLARE_API_TOKEN|DEPLOY_TOKEN_FILE|DEPLOY_FROM_GITHUB/);
     }
+  });
+  test('deploy-preview.yml reaches only its own Environment and token (DECISIONS 308)', () => {
+    expect(files).toContain('deploy-preview.yml');
+    const w = readWorkflow(join(WORKFLOWS, 'deploy-preview.yml'));
+    expect(Object.values(w.jobs).map((j) => j.environment).filter((e) => e !== undefined)).toEqual(['mainnet-preview']);
+    const text = readFileSync(join(WORKFLOWS, 'deploy-preview.yml'), 'utf8');
+    expect([...new Set(text.match(/secrets\.\w+/g))]).toEqual(['secrets.CLOUDFLARE_API_TOKEN_PREVIEW']);
+    expect([...new Set(text.match(/vars\.\w+/g))]).toEqual(['vars.CLOUDFLARE_ACCOUNT_ID']);
   });
   test('no workflow starts from pull_request_target, workflow_run or workflow_call (each would run on main with main\'s permissions)', () => {
     for (const f of files) expect(Object.keys(readWorkflow(join(WORKFLOWS, f)).on), f).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(pull_request_target|workflow_run|workflow_call)$/)]));

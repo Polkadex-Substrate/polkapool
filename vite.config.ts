@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { previewProblems } from './src/config/validate.ts';
 import { getNetwork, parseNetworkId, type PolkadexNetworkConfig } from './src/config/networks.ts';
 import { withRpcOverride } from './src/config/rpcOverride.ts';
 import { cspForCommand } from './src/config/csp.ts';
@@ -11,6 +12,7 @@ import { escapeAttr, renderPage, shareFiles, sharePage } from './src/ui/shareLin
 // builds the mainnet variant, which fails closed at start while mainnet
 // values are null, and which scripts/guards/mainnet-nulls.sh refuses to release.
 const networkId = parseNetworkId(process.env.NETWORK ?? 'polkadex-testnet');
+const mainnetPreview = process.env.MAINNET_PREVIEW === '1';
 if (!networkId) throw new Error(`NETWORK must be polkadex or polkadex-testnet, got ${process.env.NETWORK}`);
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
@@ -61,6 +63,9 @@ export default defineConfig(({ mode }) => {
   const rpc = process.env.VITE_POLKADEX_RPC_URL ?? env.VITE_POLKADEX_RPC_URL ?? null;
   // Throws for a mainnet build with the override set (testnet only).
   const net = withRpcOverride(getNetwork(networkId), rpc);
+  // The look-only mainnet preview (docs/RELEASE.md section 11a) stops here as soon as the config could trade.
+  const refused = mainnetPreview ? previewProblems(net) : [];
+  if (refused.length > 0) throw new Error(`MAINNET_PREVIEW refused: ${refused.join('; ')}`);
   if (rpc?.trim()) process.stdout.write(`[polkapool] ${networkId}: RPC override VITE_POLKADEX_RPC_URL=${rpc.trim()}\n`);
   return {
   base: './',
@@ -70,6 +75,7 @@ export default defineConfig(({ mode }) => {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(commit),
     __POLKADEX_RPC_URL__: JSON.stringify(rpc),
+    __MAINNET_PREVIEW__: JSON.stringify(mainnetPreview),
   },
   build: {
     outDir: 'dist',

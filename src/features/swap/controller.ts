@@ -47,6 +47,8 @@ export interface ControllerDeps {
   session: ChainSession;
   net: Readonly<PolkadexNetworkConfig>;
   configOk: boolean;
+  /** The mainnet preview (docs/RELEASE.md section 11a); absent everywhere else. */
+  lookOnly?: boolean;
   approvalsAllowed: boolean;
   statusAllows(): boolean;
   hasRecentStatus?(): boolean;
@@ -843,6 +845,7 @@ export class SwapController {
     const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
     const signing = this.d.session.capabilities().signing;
     return preflightSwap({
+      lookOnly: this.d.lookOnly === true,
       configOk: this.d.configOk && selfOk && !!usdt,
       approvalsAllowed: this.d.approvalsAllowed,
       signingIssue: signing.ok ? null : signing.reason,

@@ -53,7 +53,7 @@ try {
   console.error(`postbuild: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);
 }
-writeFileSync(join(dist, HEADERS_FILE), headersFileText(net));
+writeFileSync(join(dist, HEADERS_FILE), headersFileText(net, process.env.MAINNET_PREVIEW === '1'));
 // The SBOM bytes depend on the npm line, so only the line in engines.npm may write them.
 let sbom, npmLine;
 try {

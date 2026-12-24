@@ -24,5 +24,9 @@ refuse_vite_env() {
     echo "FAIL $label: VITE_POLKADEX_RPC_URL is set in the environment; it would be built into the release. Run unset VITE_POLKADEX_RPC_URL and run again."
     found=1
   fi
+  if [ -n "${MAINNET_PREVIEW:-}" ]; then
+    echo "FAIL $label: MAINNET_PREVIEW is set; it makes the look-only mainnet preview, which is never a release (docs/RELEASE.md section 11a). Run unset MAINNET_PREVIEW and run again."
+    found=1
+  fi
   return "$found"
 }

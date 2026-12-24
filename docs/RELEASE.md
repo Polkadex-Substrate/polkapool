@@ -1186,6 +1186,48 @@ CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-clo
 bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-id>
 ```
 
+## 11a. The look-only mainnet preview
+
+Until the launch, `swap.polkadex.ee` can show the app on mainnet without
+trading (CEO decision 2026-12-23, DECISIONS 308). It connects to the mainnet
+node, links wallets and shows PDEX balances. It can approve nothing: the
+config counts as not valid, every feature is off, and a notice that cannot be
+closed says so. It is not a release: no tag, no status file, no place in the
+five-day count of #157. It never replaces section 11.
+
+`.github/workflows/deploy-preview.yml` deploys it on every push to `main`,
+after the same checks as CI. Set it up once, before the first merge:
+
+1. Cloudflare, Manage Account, Account API Tokens: a token named
+   `polkapool-deploy-preview-github`, scope Specified Workers,
+   `polkapool-mainnet-placeholder` only, role Editor, 90 days. Nothing else.
+   The hostname is attached to that Worker in the dashboard, and
+   `wrangler.preview.jsonc` leaves it alone. Never give this token a zone
+   permission. It can deploy code only to this Worker, but that code could
+   bind the account's KV, R2 and D1, so keep it as carefully as the others.
+2. GitHub, Settings, Environments, New environment, `mainnet-preview`:
+   deployment branches `main` only, no reviewer, administrators may not
+   bypass. Secret `CLOUDFLARE_API_TOKEN_PREVIEW`: that token. Variable
+   `CLOUDFLARE_ACCOUNT_ID`: the account id.
+3. For problem reports: set the three `FEEDBACK_SLACK_` secrets of section 5c
+   on that Worker too. Until then the form says the report was not sent.
+
+Do not use Cloudflare's own Git builds here. The token they make can change
+every Worker of the account, and they do not wait for the checks.
+
+- **Do not re-run an old run.** It deploys that old commit. Push to `main`, or
+  re-run the newest one.
+- **It stops by itself.** The build refuses once a mainnet feature is on or a
+  bridge is configured, so it can never open trading. The last good preview
+  then stays live.
+- **`MAINNET_PREVIEW` never reaches a release.** `build.sh`, `repro-check.sh`
+  and the deploy refuse to run while it is set.
+- **To go back to "Coming soon"**: the Worker, Deployments, choose the version
+  from before the first run, Rollback. Disable the workflow first (Actions,
+  deploy-preview, Disable), or the next push deploys the preview again.
+- **At launch**: remove the workflow and its token, move the hostname to `polkapool-mainnet`,
+  then follow section 11.
+
 ## Reference
 
 - Build only: `NETWORK=polkadex-testnet bash scripts/release/build.sh`

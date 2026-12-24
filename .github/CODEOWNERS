@@ -11,6 +11,7 @@
 /scripts/ci/ @Polkadex-Substrate/polkapool-release
 /.github/CODEOWNERS @Polkadex-Substrate/polkapool-release
 /scripts/guards/ @Polkadex-Substrate/polkapool-release
+/wrangler.preview.jsonc @Polkadex-Substrate/polkapool-release
 /wrangler.jsonc @Polkadex-Substrate/polkapool-release
 /worker/ @Polkadex-Substrate/polkapool-release
 /package.json @Polkadex-Substrate/polkapool-release

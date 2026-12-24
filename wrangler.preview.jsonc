@@ -1,0 +1,29 @@
+// The look-only mainnet preview at swap.polkadex.ee (docs/RELEASE.md section 11a, CEO decision 2026-12-23).
+// .github/workflows/deploy-preview.yml builds and deploys it on every push to main. It is not a release: the app in it can approve
+// nothing (configOk is false, every feature is off), and it is refused at build time once the config could trade.
+// Its own file, so it never changes the Worker fingerprint of a testnet or mainnet release (wrangler.jsonc).
+// It keeps the name of the "Coming soon" Worker, which already holds the hostname. At launch the hostname moves to
+// polkapool-mainnet and the workflow is removed.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "polkapool-mainnet-placeholder",
+  "compatibility_date": "2026-10-01",
+  "main": "./worker/index.ts",
+  "compatibility_flags": ["assets_navigation_has_no_effect"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "none",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/status.json", "/api/feedback"]
+  },
+  "images": { "binding": "IMAGES" },
+  "ratelimits": [
+    { "name": "FEEDBACK_LIMIT", "namespace_id": "9706", "simple": { "limit": 1, "period": 60 } },
+    { "name": "FEEDBACK_GLOBAL_LIMIT", "namespace_id": "9707", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  // No "routes": the hostname is attached to this Worker in the dashboard and no deploy touches it.
+  "kv_namespaces": [{ "binding": "STATUS", "id": "216d42e8a57848fba0e7a885f57a278e" }]
+}
