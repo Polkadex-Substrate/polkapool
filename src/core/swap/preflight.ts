@@ -16,7 +16,7 @@
 //   balances read, fee estimated, input balance (with the fee when
 //   paid in the same token), fee payable, the receiving wallet's minimum,
 //   single-source cap. While a limited test runs (DECISIONS 309), a wallet
-//   that is not listed stops right after connecting, and its swap limit comes
+//   that is not listed stops before the amount, and its swap limit comes
 //   before the balances.
 //
 // One rule, one place (UX rule 5.11, third rule): the Max button and the
@@ -181,6 +181,8 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   if (c.pool === 'unknown') return result(idle('poolUnknown', 'swap.quoting'));
   if (c.pool !== 'ok') return result(block('noPool', 'err.noPool.main', 'err.noPool.second'));
   if (!c.protection.valid) return result(block('protection', 'protection.invalid', null));
+  // A wallet outside a limited test hears it before it types an amount.
+  if (c.account && trialRefusal(c.trial, c.account, null)) return result(block('trialWallet', 'trial.wallet', null));
 
   // 2. The amount itself.
   const typedAsset = c.kind === 'exactIn' ? c.from : c.to;
@@ -208,7 +210,6 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
 
   // 3. Who and at what price.
   if (!c.account) return result(idle('connect', 'wallet.connectFirst'));
-  if (trialRefusal(c.trial, c.account, null)) return result(block('trialWallet', 'trial.wallet', null));
   if (!c.recipientValid) return result(block('badRecipient', 'preflight.badRecipient', null));
   if (!c.quote) return result(idle('quoting', 'swap.quoting'));
   if (!c.quoteFresh) return result(idle('updating', 'value.updating'));

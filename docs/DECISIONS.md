@@ -4362,3 +4362,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     `validateNetwork` still refuses mainnet. It is a rule of this app only.
     The pool on the chain is public, and other tools can use it. Setting
     `trial` to null opens the app to everyone and is a launch decision.
+310. **The limited mainnet test says so on every page, and is rehearsed (CEO, 24 Dec 2026).**
+    While `net.trial` is set, a notice that cannot be closed names who may
+    trade and the limit of each swap. A connected wallet that is not on the
+    list is told before it types an amount. `mainnetRehearsalDom.test.tsx` runs
+    the real app with the shipped mainnet settings on the fake node: a swap, a
+    deposit, a refusal and a withdrawal. Genesis, USDT and the pool are
+    those of the fake node; `config.test.ts` checks the real ids against the
+    chain capture.
+    The mainnet runtime floor is now 394, the version mainnet runs.
+311. **On mainnet one person can halt and can reopen (CEO, 24 Dec 2026).**
+    An emergency must not wait for a second signer. Nothing changes in the app
+    or the scripts: any two of three holders still sign every file, but they
+    sign the halt and reopen files in advance (docs/RELEASE.md 7b). Accepted
+    risk: one person, or a thief with a status token and a reopen file, can
+    reopen. A last halt, 9000, has no reopen file, so it always wins.

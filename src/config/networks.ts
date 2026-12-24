@@ -174,7 +174,7 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
     threshold: 2,
     minSeq: 0,
   }),
-  minSpecVersion: null, // first runtime with Ismp + HyperFungibleToken (facts U2)
+  minSpecVersion: 394, // the runtime mainnet runs, with Ismp and HyperFungibleToken (read 2026-12-23, #110)
   assets: Object.freeze({ PDEX, USDT: null }), // created by governance (facts U3)
   pool: Object.freeze({ lpTokenId: null, account: null }), // after seeding
   // Checked on the live explorer on 2026-12-23 (#123): a transaction page needs its block number and hash.

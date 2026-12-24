@@ -66,7 +66,8 @@ there.
 
 ## 1. Cloudflare API tokens (once)
 
-Four tokens, made by the CEO, each for one job on one network. Keep them
+Four tokens, made by the CEO, each for one job on one network. On mainnet the
+second person on call gets a status token of their own (section 7b). Keep them
 apart (a password manager entry each); never put one in a file, a chat or a
 ticket. In the Cloudflare dashboard: My Profile, API Tokens, Create Token,
 Create Custom Token, once for each row:
@@ -882,8 +883,8 @@ sequence.
 To switch new swaps off (maintenance or an incident): section 4 with
 `"swapsOpen": false` (and/or the others false), a `message`, and the next
 sequence; then the publish above. To turn everything off, set all three to
-false. To switch back on, the same with `true`. Two holders are always
-needed. A broken build or a failing test does not block this.
+false. To switch back on, the same with `true`. Two holders always
+sign; files signed in advance let one person publish (section 7b). A broken build or a failing test does not block this.
 
 Nothing expires: when nobody signs anything, the last published file stays
 live. A token holder who puts an older open file back in KV directly, past
@@ -961,6 +962,32 @@ Then tell the holders and follow section 7a: raise `minSeq` to 1000, deploy,
 roll the status token, and reopen with sequence 1001 or higher when the
 incident is over. Once it is used, sign the next pre-signed halt with a higher
 sequence (for example 2000), above whatever reopened.
+
+**Mainnet: one person can halt and can reopen (DECISIONS 311).** After the
+mainnet key ceremony, two holders sign the files below once, with
+`"network": "polkadex"`. The two people on call each keep every signed file
+and have their own status publisher token, so either one can act alone, with
+`bash scripts/release/status-publish.sh mainnet <file>`.
+
+| Emergency | Halt | Reopen |
+|---|---|---|
+| First | 1000 | 1001 |
+| Second | 2000 | 2001 |
+| Third | 3000 | 3001 |
+| Last resort | 9000 | none signed in advance |
+
+- Use them in this order. Each works once: a sequence must be higher than the
+  live one. Sign more after the second emergency.
+- **The reopen files are private**, unlike the halt files: keep them like a
+  token, never in a channel or a repository.
+- **If a token or a reopen file may be stolen**, publish 9000 at once. `minSeq`
+  1000 does not stop 1001, 2001 or 3001. Then raise `minSeq` to 9000 (section
+  7a), delete both status tokens and make new ones. Two holders sign the
+  reopen above 9000, and a new set of files, last resort included.
+- After any other halt, section 7a stays the same, with both status tokens.
+- Keep `"moveOpen": false` in the reopen files until the mainnet bridge opens.
+- Whoever halts or reopens tells the other person at once. Reopen only when the
+  cause is known. No script enforces these two rules.
 
 ## 8. Rollback
 

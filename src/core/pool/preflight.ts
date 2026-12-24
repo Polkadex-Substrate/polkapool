@@ -6,9 +6,9 @@
 // a rule that refuses it.
 //
 // Deposit order: settings, approvals on this address, connection, pool
-// capability, status file, pool present and not empty, price protection, the
-// amount, the pool read, the deposit size (more than 100 pool shares), wallet
-// (listed, while a limited test runs: DECISIONS 309) and recipient, fresh read, price integrity, balances, fee, the network fee,
+// capability, status file, pool present and not empty, price protection, a
+// listed wallet while a limited test runs (DECISIONS 309), the amount, the pool
+// read, the deposit size (more than 100 pool shares), wallet and recipient, fresh read, price integrity, balances, fee, the network fee,
 // the consumer limit (first deposit only), PDEX (the wallet keeps 1 PDEX: the
 // pallet moves both tokens with Preservation::Preserve), USDT (keeps its minimum).
 //
@@ -182,6 +182,7 @@ export function preflightAdd(c: AddContext): AddPreflight {
 
   const env = environment(c, c.statusAllows);
   if (env.issue) return result(env.issue);
+  if (c.account && trialRefusal(c.trial, c.account, null)) return result(block('trialWallet', 'trial.wallet', null));
 
   if (!c.amount.ok) {
     switch (c.amount.reason) {
@@ -204,7 +205,6 @@ export function preflightAdd(c: AddContext): AddPreflight {
   plan = built.plan;
 
   if (!c.account) return result(priceIssue(c) ?? idle('connect', 'pool.connectFirst'));
-  if (trialRefusal(c.trial, c.account, null)) return result(block('trialWallet', 'trial.wallet', null));
   if (!c.recipientValid) return result(block('badRecipient', 'preflight.badRecipient', null));
   const r = readiness(c);
   if (r) return result(r);
