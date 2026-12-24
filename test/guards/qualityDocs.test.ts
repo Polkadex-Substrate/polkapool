@@ -162,6 +162,14 @@ describe('M8 documents', () => {
     expect(nums).toEqual(nums.map((_, i) => i + 1)); // every number from 1, once, in order
     expect(nums.length).toBeGreaterThanOrEqual(313);
   });
+  test('the short form keeps the limits that matter: deploys, publishing, logs and the runtime floor', () => {
+    const short = read('docs/DECISIONS.md'), entry = (n: number) => new RegExp(`^${n}\\. .*$`, 'm').exec(short)![0];
+    // The approved workflow is a rule, not a lock: never say that the GitHub path cannot reach mainnet.
+    expect(entry(271)).toMatch(/approved GitHub Actions run/); expect(entry(271)).toMatch(/mainnet[^.]*stay manual/); expect(entry(271)).not.toMatch(/only from|cannot/i);
+    expect(entry(268)).toContain('Superseded by 278'); expect(entry(270)).toMatch(/^270\. \*\*Mainnet/); expect(entry(270)).toMatch(/testnet/);
+    expect(entry(255)).toContain('22.12'); expect(entry(105)).toContain('npm ci');
+    expect(entry(309)).toMatch(/withdrawals are never stopped/); expect(entry(249)).not.toMatch(/changed by/);
+  });
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);

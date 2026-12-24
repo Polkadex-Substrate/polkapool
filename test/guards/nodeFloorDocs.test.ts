@@ -27,8 +27,8 @@ describe('the Node floor (L8, DECISIONS 255)', () => {
     expect(versions.length).toBeGreaterThanOrEqual(2);
     for (const v of versions) expect(v).toBe(PKG.engines.node);
   });
-  test('no document but DECISIONS still says a floor below 22.12 (22.6 to 22.11), the testing notes included', () => {
-    const docs = ['README.md', ...readdirSync(join(REPO, 'docs')).filter((f) => f.endsWith('.md') && f !== 'DECISIONS.md').map((f) => `docs/${f}`)];
+  test('no document still says a floor below 22.12 (22.6 to 22.11), the testing notes included', () => {
+    const docs = ['README.md', ...readdirSync(join(REPO, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
     expect(docs.length).toBeGreaterThan(20);
     for (const f of docs) expect(read(f), f).not.toMatch(/(?<![\d.,])22\.(?:\d|1[01])(?!\d)/);
     for (const f of ['README.md', 'docs/RELEASE.md', 'docs/STARTUP.md', 'docs/MAINTAINER-GUIDE.md', 'docs/TESTING-BRIDGE.md', 'docs/TESTING-FEE-USDT.md', 'docs/TESTING-M2.md']) expect(read(f), f).toContain('22.12');
