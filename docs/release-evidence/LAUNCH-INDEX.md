@@ -29,7 +29,7 @@ Keep figures, names, addresses of people and signing details out of this file.
 | Status signers (#113) | Signers chosen | Key ceremony, first signed file, halt and rollback rehearsal | Key holders, operator |
 | Release tag | Release signer key is in the repository (#354) | Signed mainnet tag on a build that passes the guard | Operator |
 | Rehearsal (#112) | Repeat build check passes in CI | The same digest on two machines, full mainnet dry run | Operator |
-| Bandwidth and fee (#245, #169) | Method and offline check ready. Fee decided | Check run on the approved inputs, result and date. Purchase just before the first transfer | Product owner |
+| Bandwidth and fee (#245, #169) | Fee decided. The first paid period is covered (24 Dec) | Start the period just before the first transfer. Review the fee on real volume before it ends | Product owner |
 | Legal and support (#116) | Pool wording approved 22 Dec. History scan clean over 2,218 commits | Where the approved terms appear, support mailbox and its owner, check in the selected build | Product owner, counsel |
 | Explorer links (#123) | Page format checked on the live explorer, 23 Dec | A known mainnet swap opened from the app after launch | Tester |
 

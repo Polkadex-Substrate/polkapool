@@ -1,8 +1,9 @@
 # Bridge bandwidth at launch
 
 [Issue #245](https://github.com/Polkadex-Substrate/polkapool/issues/245) tracks the evidence.
-**The funding check is open.** No provider quote, paid period, approved transfer
-forecast or net retained fee is attached yet. Neither the example below nor
+**The first paid period is covered** (24 December 2026), whatever the transfer
+volume. The figures are tracked privately. The fee is reviewed on real volume
+before that period ends, with the check below. Neither the example below nor
 the historical [testnet fees](../TESTING-BRIDGE.md) establishes mainnet pricing.
 
 ## Record the sending applications
