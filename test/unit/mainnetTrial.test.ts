@@ -119,7 +119,10 @@ describe('the settings', () => {
     expect(validateConfig(MAINNET)).toEqual([]);
   });
   test('the shipped list is exactly the wallets the CEO approved', () => {
-    expect(MAINNET.trial?.wallets).toEqual(['esoGuiQRmZqcKq4d1xyZZtbs9cBsdtTYmv1Fq7RZKtpbdJtrf']);
+    expect(MAINNET.trial?.wallets).toEqual([
+      'esoGuiQRmZqcKq4d1xyZZtbs9cBsdtTYmv1Fq7RZKtpbdJtrf',
+      'esngZZgQPDT6X7L5pqDG91gbk5ce3trhzAdCtkJTx5BDVYAEq',
+    ]);
   });
   test('a listed address must be a Polkadex address, once', () => {
     expect(at(trial([ALICE, BOB]))).toEqual([]);
