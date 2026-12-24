@@ -35,7 +35,8 @@ describe('coverage by level', () => {
     expect(inside.filter((f) => !isMoney(f))).toEqual([]);
   });
   test.each(['src/features/activity/ActivityPage.tsx', 'src/features/activity/recheck.ts', 'src/features/activity/store.ts', 'src/ui/AppServices.tsx', 'src/ui/factories.ts',
-    'src/ui/ProtectionSettings.tsx', 'src/ui/WalletMenu.tsx', 'src/main.tsx'])('%s is MONEY: it tracks transactions, wires the session and its gates, sets the limit or picks the wallet', (f) => {
+    'src/ui/ProtectionSettings.tsx', 'src/ui/WalletMenu.tsx', 'src/ui/WalletBalances.tsx', 'src/ui/TxProgress.tsx', 'src/ui/explorerLinks.ts', 'src/ui/environment.ts',
+    'src/features/activity/filter.ts', 'src/features/status/direction.ts', 'src/App.tsx', 'src/main.tsx'])('%s is MONEY: it tracks or shows transactions or balances, wires the session and its gates, or picks the wallet', (f) => {
     expect(measured).toContain(f); expect(isMoney(f)).toBe(true);
   });
   // Reads the code, so a new file that reaches a wallet or a transaction cannot stay outside the list.
@@ -44,6 +45,13 @@ describe('coverage by level', () => {
     const found = measured.filter((f) => touches.test(readFileSync(f, 'utf8')));
     expect(found.length).toBeGreaterThan(5);
     expect(found.filter((f) => !isMoney(f))).toEqual([]);
+  });
+  test('a file that imports amounts, transactions, the chain or wallets is MONEY, or named here as display only', () => {
+    // StatusPage shows which operations the gate allows; it decides nothing.
+    const displayOnly = ['src/features/status/StatusPage.tsx'];
+    const imports = /^import (?!type\b)[^;]*from '(?:\.\.?\/)+(?:core\/(?:amounts|amm|fees|lifecycle|pool|bridge|tx|swap|quotes)|chain|wallets)\//m;
+    const found = measured.filter((f) => f.startsWith('src/') && !isMoney(f) && imports.test(readFileSync(f, 'utf8')));
+    expect(found).toEqual(displayOnly);
   });
   test('AGENTS.md lists exactly these paths', () => {
     const list = readFileSync('AGENTS.md', 'utf8').split('<!-- money-paths -->')[1]?.split('<!-- /money-paths -->')[0] ?? '';
