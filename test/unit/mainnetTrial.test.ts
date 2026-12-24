@@ -122,6 +122,7 @@ describe('the settings', () => {
     expect(MAINNET.trial?.wallets).toEqual([
       'esoGuiQRmZqcKq4d1xyZZtbs9cBsdtTYmv1Fq7RZKtpbdJtrf',
       'esngZZgQPDT6X7L5pqDG91gbk5ce3trhzAdCtkJTx5BDVYAEq',
+      'esoKC7Au3yTnJV1eXHjwnH8z474ibnYXtLkMHxiZs1fURw72d',
     ]);
   });
   test('a listed address must be a Polkadex address, once', () => {
