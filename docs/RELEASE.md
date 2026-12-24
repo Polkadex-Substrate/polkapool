@@ -1276,7 +1276,8 @@ Before the launch, a few wallets try real swaps (DECISIONS 309). The settings
 are in `MAINNET.trial` in `src/config/networks.ts`.
 
 - **Add a wallet**: put its Polkadex address (it starts with `es`) in
-  `wallets`, open a pull request and deploy. The repository is public, so use
+  `wallets` and in the list of `test/unit/mainnetTrial.test.ts`, open a pull
+  request and deploy. The repository is public, so use
   a wallet made for the test.
 - **Stop the test**: publish a halt (section 7). It is faster than a deploy,
   and withdrawals keep working. A tab that is already open keeps the old
