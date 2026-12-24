@@ -279,7 +279,7 @@ so it is cheaper before the ceremony than after.
   height) and N6 (badge text); the screens spec captures every listed screen
   at 1280 and 320 px with no `fixme` left except 11, 14, 15 (Sprint 7); design
   fidelity review signs off.
-- Whole sprint: `npm run check` green, 100% coverage, 17 guards (or more),
+- Whole sprint: `npm run check` green (coverage gates in AGENTS.md), 17 guards (or more),
   repro OK, `npm run test:e2e` green.
 
 **Dependencies and decisions.**

@@ -887,7 +887,7 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
 ## 11. Known gaps and traps
 
 - **Two coverage ignore pragmas** in `src/core/pool/plan.ts` and
-  `src/core/amm/liquidity.ts` contradict AGENTS.md rule 4 (DECISIONS 239).
+  `src/core/amm/liquidity.ts` are the only exceptions AGENTS.md (Coverage) allows (DECISIONS 239, 252).
 - **CLI scripts are not typechecked** (347 strict errors, DECISIONS 237).
 - **Runtime coverage (S6-9, #101).** The browser and fake ledger default to
   testnet spec 394, transaction version 3. The 393 upgrade-note test covers

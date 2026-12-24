@@ -2,7 +2,7 @@
 # Guard: the coverage ignore hints are exactly the ones documented (AGENTS.md
 # and docs/DECISIONS.md 252 allow two `v8 ignore if` branches that are proved
 # unreachable). A third hint would pass the coverage gate silently, so
-# any hint under src/, worker/ or scripts/release/lib/ (the files coverage
+# any hint under src/, worker/, scripts/release/lib/ or scripts/spikes/lib/ (the files coverage
 # measures) that is not one of the two below, by file and following line, fails.
 # So does a documented one that has gone: the docs say two, so they change
 # with the code. Spellings caught: v8, istanbul and c8 "ignore".
@@ -14,8 +14,8 @@ ALLOWED='src/core/pool/plan.ts|if (pdexOptimal > plan.pdexDesired)
 src/core/amm/liquidity.ts|if (amount1Optimal > a1Desired)'
 DOCUMENTED=2
 
-FILES="$(list_files | grep -E '^(src|worker|scripts/release/lib)/' | grep -E '\.(ts|tsx|mts|mjs|js)$')"
-require_files "$FILES" "src, worker, scripts/release/lib"
+FILES="$(list_files | grep -E '^(src|worker|scripts/release/lib|scripts/spikes/lib)/' | grep -E '\.(ts|tsx|mts|mjs|js)$')"
+require_files "$FILES" "src, worker, scripts/release/lib, scripts/spikes/lib"
 FOUND=0
 TMP_SEEN=""
 for f in $FILES; do

@@ -428,7 +428,7 @@ still works and is unchanged.
 Two jobs:
 
 - `verify` has no secret and no environment. It runs `npm ci --ignore-scripts`,
-  `npm run check` (typecheck, tests with 100% coverage, build, guards), the
+  `npm run check` (typecheck, tests with the coverage gates, build, guards), the
   testnet release build twice (`repro-check.sh`, byte-identical), and
   `release-artifact.sh stage`: the mainnet-nulls guard and every guard for
   testnet, the build names testnet and the commit, no `status.json`, nothing

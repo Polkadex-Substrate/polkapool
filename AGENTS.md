@@ -64,12 +64,19 @@ both places; `test/guards/coverageLevels.test.ts` compares them.
 - `src/features/pool/**`
 - `src/features/bridge/**`
 - `src/features/activity/ActivityPage.tsx`
+- `src/features/activity/filter.ts`
 - `src/features/activity/recheck.ts`
 - `src/features/activity/store.ts`
+- `src/features/status/direction.ts`
 - `src/ui/AppServices.tsx`
 - `src/ui/ProtectionSettings.tsx`
+- `src/ui/TxProgress.tsx`
+- `src/ui/WalletBalances.tsx`
 - `src/ui/WalletMenu.tsx`
+- `src/ui/environment.ts`
+- `src/ui/explorerLinks.ts`
 - `src/ui/factories.ts`
+- `src/App.tsx`
 - `src/main.tsx`
 <!-- /money-paths -->
 
