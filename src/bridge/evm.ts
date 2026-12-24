@@ -1,4 +1,4 @@
-import { SEPOLIA, SEPOLIA_WATCH, type BridgeConfig } from '../config/bridge.ts';
+import { walletToken, type BridgeConfig } from '../config/bridge.ts';
 import type { Route } from './polkadex.ts';
 import { address, addressWord, asciiHex, bytesCall, call, hex, returnedAddress, returnedBytes, sendCall, SENT_TOPIC, uint, word, type EvmSend } from './abi.ts';
 
@@ -86,16 +86,13 @@ export class EvmBridge {
   }
   /** Read the configured assets from the same retrying node as Move. No wallet RPC. */
   async walletBalances(who: string) {
-    // The wallet panel uses Sepolia token metadata and explorer links.
-    const { chainId, tokens } = this.config;
-    if (chainId !== SEPOLIA.chainId || tokens.PDEX !== SEPOLIA.tokens.PDEX || tokens.USDT !== SEPOLIA.tokens.USDT) {
-      throw new Error('move.routeMismatch');
-    }
+    const pdexToken = walletToken(this.config, 'PDEX'), usdtToken = walletToken(this.config, 'USDT');
+    if (!pdexToken || !usdtToken) throw new Error('move.routeMismatch');
     await this.identity();
     const query = call('balanceOf(address)', addressWord(who));
     const [pdex, usdt, gas] = await Promise.all([
-      this.read(SEPOLIA_WATCH.PDEX.address, query),
-      this.read(SEPOLIA_WATCH.USDT.address, query),
+      this.read(pdexToken.address, query),
+      this.read(usdtToken.address, query),
       this.rpc('eth_getBalance', [who, 'latest']),
     ]);
     const validWord = (v: unknown) => typeof v === 'string' && /^0x[0-9a-f]{64}$/i.test(v);
@@ -128,6 +125,9 @@ export class EvmBridge {
     if (uint(await this.read(route.contract, call('paused()'))) !== 0n || uint(await this.read(host, call('frozen()'))) !== 0n) throw new Error('move.paused');
     const token = route.asset === 'PDEX' ? route.contract : returnedAddress(await this.read(route.contract, call('underlying()')));
     if (Number(uint(await this.read(token, call('decimals()')))) !== route.evmDecimals) throw new Error('move.routeMismatch');
+    // The wallet panel and "Add to wallet" use the configured token, so it must be the one the bridge contract moves.
+    const held = walletToken(this.config, route.asset);
+    if (held?.address.toLowerCase() !== token.toLowerCase() || held.decimals !== route.evmDecimals) throw new Error('move.routeMismatch');
     return token;
   }
   /**

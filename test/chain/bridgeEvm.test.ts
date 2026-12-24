@@ -7,6 +7,9 @@ import type { Route } from '../../src/bridge/polkadex.ts';
 const CONTRACT = `0x${'11'.repeat(20)}`, TOKEN = `0x${'22'.repeat(20)}`, SENDER = `0x${'33'.repeat(20)}`;
 const TO = `0x${'44'.repeat(32)}`, HASH = `0x${'55'.repeat(32)}`, COMMITMENT = `0x${'66'.repeat(32)}`;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 1n, collector: 'collector', spec: 394 };
+// The fixture's own contracts, pinned in its config as each network pins the tokens its wallets hold. PDEX is its own bridge contract.
+const PINNED = { bridgeContract: CONTRACT, symbol: 'TEST', decimals: 6 };
+const CONFIG = { ...SEPOLIA, tokens: { PDEX: CONTRACT, USDT: CONTRACT }, walletTokens: { chainId: SEPOLIA.chainId, PDEX: { ...PINNED, address: CONTRACT }, USDT: { ...PINNED, address: TOKEN } } } as unknown as typeof SEPOLIA;
 const W = (n: bigint) => `0x${word(n)}`;
 function setup() {
   const values = new Map<string, string>([
@@ -38,10 +41,17 @@ function setup() {
     if (method === 'eth_getBlockByNumber') return { number: finalized, hash: canonical };
     throw new Error(method);
   });
-  const evm = new EvmBridge(SEPOLIA, rpc);
+  const evm = new EvmBridge(CONFIG, rpc);
   return { evm, values, rpc, setReceipt(r: any, t: any) { receipt = r; tx = t; }, wrongChain() { chain = '0x1'; }, reorg() { canonical = 'other'; }, unfinalized() { finalized = '0x1'; } };
 }
 describe('EVM transfer safety', () => {
+  test.each([
+    ['another underlying token', { address: `0x${'77'.repeat(20)}` }], ['other decimals', { decimals: 18 }], ['another bridge contract', { bridgeContract: `0x${'78'.repeat(20)}` }],
+  ])('a route is refused when the configured wallet token has %s', async (_name, patch) => {
+    const f = setup(), walletTokens = { ...CONFIG.walletTokens, USDT: { ...CONFIG.walletTokens.USDT, ...patch } } as typeof SEPOLIA.walletTokens;
+    expect(await f.evm.checkRoute(route)).toBe(TOKEN);
+    await expect(new EvmBridge({ ...CONFIG, walletTokens }, f.rpc).checkRoute(route)).rejects.toThrow('move.routeMismatch');
+  });
   test.each([
     { code: -32029, message: 'rate limit' },
     { code: -32602, message: 'invalid params', data: 'Block range too large' },
@@ -157,7 +167,7 @@ describe('EVM transfer safety', () => {
   });
   test('native representations require no ERC20 approval, and a nonzero relayer fee requires a nonzero quote', async () => {
     const f = setup(); expect((await f.evm.quote({ ...route, asset: 'PDEX' }, SENDER, TO, 100n)).approval).toBeNull();
-    const paid = new EvmBridge({ ...SEPOLIA, relayerFee: 1n }, f.rpc);
+    const paid = new EvmBridge({ ...CONFIG, relayerFee: 1n }, f.rpc);
     const data = sendCall('quote', { dest: asciiHex(SEPOLIA.stateMachine), to: TO, amount: 100n, timeout: SEPOLIA.timeoutSeconds, relayerFee: 1n });
     f.values.set(data, W(0n)); await expect(paid.quote(route, SENDER, TO, 100n)).rejects.toThrow('nativeFeeUnavailable');
     f.values.set(data, W(10n)); expect((await paid.quote(route, SENDER, TO, 100n)).value).toBe(10n);
@@ -219,7 +229,7 @@ describe('EVM transfer safety', () => {
     f.wrongChain(); await expect(f.evm.checkRoute(route)).rejects.toThrow('wrongNetwork');
   });
   test('a nonzero delivery fee quote error is never changed to zero', async () => {
-    const f = setup(), paid = new EvmBridge({ ...SEPOLIA, relayerFee: 1n }, f.rpc);
+    const f = setup(), paid = new EvmBridge({ ...CONFIG, relayerFee: 1n }, f.rpc);
     await expect(paid.quote(route, SENDER, TO, 1n)).rejects.toThrow();
   });
   test('checks selected wallet account and chain again before sending reviewed bytes', async () => {

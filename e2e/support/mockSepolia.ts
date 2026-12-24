@@ -5,7 +5,8 @@ import { expect, NET } from './flowFixtures.ts';
 // Read-only responses for the simulated Move review. Unexpected methods fail the test.
 export async function mockSepolia(page: Page, invalidPdexUnit = false) {
   const bridge = NET.bridge!;
-  const token = '0x' + '34'.repeat(20);
+  // The token behind the gateway must be the configured one, or the app refuses the route.
+  const token = bridge.walletTokens.USDT.address;
   const replies = new Map([
     [call('host()'), addressWord(bridge.host)],
     [bytesCall('supportedChain(bytes)', asciiHex(bridge.stateMachine)), word(32n) + word(8n) + bridge.palletId.slice(2).padEnd(64, '0')],

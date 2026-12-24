@@ -527,7 +527,7 @@ gas pricing.
   Polkadex precision registry. USDT must expose the wrapper's `underlying()`;
   PDEX uses the registered token contract itself.
 - Before release, compare the `token` and `evmDecimals` fields from
-  `npm run diagnose:bridge` with `SEPOLIA_WATCH` and compare `hft` with
+  `npm run diagnose:bridge` with `SEPOLIA.walletTokens` and compare `hft` with
   `SEPOLIA.tokens`. The [12 Dec 2026 route check](https://github.com/Polkadex-Substrate/polkapool/actions/runs/48960653455/job/150588873864)
   returned distinct addresses for tUSDT and one address for PDEX.
   Investigate any mismatch before release. Keep the wallet values pinned
