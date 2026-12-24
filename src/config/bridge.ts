@@ -1,5 +1,12 @@
 import type { AdvisoryCaps } from '../core/bridge/caps.ts';
 
+/**
+ * The ERC-20 a wallet holds for a move asset. It is the bridge contract itself for PDEX and may be another contract
+ * for USDT, where the bridge contract is a gateway. `bridgeContract` names the entry of `tokens` it belongs to, so a
+ * changed route cannot show the old token.
+ */
+export interface WalletToken { address: `0x${string}`; bridgeContract: `0x${string}`; symbol: string; decimals: number }
+
 /** Public testnet endpoints. Token addresses are read from the finalized
  * HFT registry for the exact pool asset, checked in both directions and must
  * equal the configured `tokens`. Never substitute another token just because
@@ -19,6 +26,8 @@ export interface BridgeConfig {
    * other contract is refused, so a re-registration needs a release.
    */
   tokens: Readonly<{ PDEX: `0x${string}`; USDT: `0x${string}` }>;
+  /** What a wallet holds and shows for each move asset. See `walletToken`. */
+  walletTokens: Readonly<{ chainId: number; PDEX: Readonly<WalletToken>; USDT: Readonly<WalletToken> }>;
   stateMachine: string;
   palletId: `0x${string}`;
   /** The HFT asset id of the Polkadex native token (PDEX); tUSDT moves under the pool asset id (assets.USDT). */
@@ -65,6 +74,13 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   host: '0x9AA003594d59C62EE17A73A569Fd7B1DbdBd71E1',
   // Testnet runtime 394 registrations, read on 2026-11-09 (test/fixtures/storage-394.json).
   tokens: Object.freeze({ PDEX: '0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9', USDT: '0x48224cdca08dbeb1b388ad1d408584c23e33db3b' }),
+  // Sepolia uses 18 decimals for PDEX, while Polkadex uses 12. The tUSDT a wallet holds is the gateway's underlying
+  // token; `tokens` keeps the gateway for routing. See the two pins in TESTING-BRIDGE.md.
+  walletTokens: Object.freeze({
+    chainId: 11155111,
+    PDEX: Object.freeze({ address: '0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9', bridgeContract: '0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9', symbol: 'PDEX', decimals: 18 }),
+    USDT: Object.freeze({ address: '0xefead3fd6e56a1721789eef2f23865d137f4ae69', bridgeContract: '0x48224cdca08dbeb1b388ad1d408584c23e33db3b', symbol: 'tUSDT', decimals: 6 }),
+  }),
   stateMachine: 'SUBSTRATE-PDEX',
   palletId: '0x70616c6c5f686674',
   nativeAssetId: '0',
@@ -84,18 +100,18 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   hasDailyPayoutCap: false,
 });
 
-// Sepolia uses 18 decimals for PDEX, while Polkadex uses 12. The wallet
-// suggestion never takes metadata from a saved record or an RPC response.
-// For tUSDT the ERC-20 is the gateway's underlying token. Keep the gateway
-// in SEPOLIA.tokens for routing. See the two pins in TESTING-BRIDGE.md.
-export const SEPOLIA_WATCH = Object.freeze({
-  PDEX: Object.freeze({ address: SEPOLIA.tokens.PDEX, symbol: 'PDEX', decimals: 18 }),
-  USDT: Object.freeze({ address: '0xefead3fd6e56a1721789eef2f23865d137f4ae69', symbol: 'tUSDT', decimals: 6 }),
-});
+/**
+ * The wallet token of a move asset, or null when it was written for another network or another bridge contract. The
+ * metadata never comes from a saved record or an RPC response.
+ */
+export function walletToken(bridge: Readonly<BridgeConfig> | null | undefined, asset: 'PDEX' | 'USDT'): Readonly<WalletToken> | null {
+  if (!bridge || bridge.walletTokens.chainId !== bridge.chainId) return null;
+  const token = bridge.walletTokens[asset];
+  return token.bridgeContract === bridge.tokens[asset] ? token : null;
+}
 
 /** Refuse pasted contract addresses even when moving the other asset. */
 export function bridgeContracts(bridge: Readonly<BridgeConfig>): string[] {
-  const contracts: string[] = [bridge.host, bridge.tokens.PDEX, bridge.tokens.USDT];
-  if (bridge.chainId === SEPOLIA.chainId) contracts.push(SEPOLIA_WATCH.USDT.address);
-  return contracts;
+  const { host, tokens, walletTokens } = bridge;
+  return [...new Set([host, tokens.PDEX, tokens.USDT, walletTokens.PDEX.address, walletTokens.USDT.address])];
 }

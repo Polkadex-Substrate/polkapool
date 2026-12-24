@@ -15,7 +15,7 @@ import { deliveryWindowElapsed } from './shared.ts';
 import { windowText } from './windowText.ts';
 import { finalMove, pinMismatch, validMoveWindow } from './history.ts';
 import { noDeliveryDeadline } from '../../config/networks.ts';
-import { SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
+import { walletToken } from '../../config/bridge.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { polkadexTxUrl } from '../../ui/explorerLinks.ts';
@@ -95,7 +95,7 @@ function MoveCheck({ c, id, hasReference, buttonRef, onChecked, onLost }: { c: M
   </>;
 }
 
-function WalletImport({ c, asset }: { c: MoveController | null; asset: MoveRecord['form']['asset'] }) {
+function WalletImport({ c, asset, chain }: { c: MoveController | null; asset: MoveRecord['form']['asset']; chain: string }) {
   const [pending, setPending] = useState(false);
   const ready = () => {
     const state = c?.getSnapshot();
@@ -105,9 +105,9 @@ function WalletImport({ c, asset }: { c: MoveController | null; asset: MoveRecor
   return <div>
     <button type="button" className="pill-button" disabled={!connected || pending} onClick={async () => {
       setPending(true);
-      try { await c!.watchSepoliaToken(asset); } finally { setPending(false); }
+      try { await c!.watchToken(asset); } finally { setPending(false); }
     }}>{t('move.addToWallet')}</button>
-    {!connected && <p className="muted small">{t('move.importManually', { chain: SEPOLIA.chainName, mode: t('move.across') })}</p>}
+    {!connected && <p className="muted small">{t('move.importManually', { chain, mode: t('move.across') })}</p>}
   </div>;
 }
 
@@ -130,6 +130,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     if (lostCheck.current) { lostCheck.current = false; focusFirst([heading.current]); }
   });
   if (!r) return null;
+  const { bridge } = svc.net, held = walletToken(bridge, r.form.asset);
   // A row naming a token contract other than the pinned one is shown as saved and never tracked (review S1 L2).
   const foreign = pinMismatch(r, svc.net);
   // Read in this visit only through the controller; a saved row shown without one is not checked yet.
@@ -200,12 +201,11 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       {!r.approval && !noDeadline && <div className="move-window"><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
       <div><dt>{t(r.approval ? 'move.plannedWallet' : 'move.receivingWallet')}</dt><dd><AddressLine key={identity} address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
       {r.state === 'delivered' && r.form.direction === 'out' && !r.approval && !foreign && !unchecked
-        && r.network === svc.net.genesisHash && svc.net.isTestnet && svc.net.bridge?.chainId === SEPOLIA.chainId
-        && svc.net.bridge.tokens[r.form.asset] === SEPOLIA.tokens[r.form.asset] && <div>
-        <dt>{t('move.walletToken', { chain: SEPOLIA.chainName, symbol: symbolOf(svc.net, r.form.asset) })}</dt>
+        && r.network === svc.net.genesisHash && bridge && held && <div>
+        <dt>{t('move.walletToken', { chain: bridge.chainName, symbol: symbolOf(svc.net, r.form.asset) })}</dt>
         <dd>
-          <AddressLine address={SEPOLIA_WATCH[r.form.asset].address} explorer={{ url: SEPOLIA.explorerUrl, name: SEPOLIA.explorerName }} />
-          <WalletImport key={identity} c={c} asset={r.form.asset} />
+          <AddressLine address={held.address} explorer={{ url: bridge.explorerUrl, name: bridge.explorerName }} />
+          <WalletImport key={identity} c={c} asset={r.form.asset} chain={bridge.chainName} />
         </dd>
       </div>}
       <div><dt>{t('move.reference')}</dt><dd>{r.hash ? <ReferenceCopy identity={identity} value={r.hash} label={t('move.reference')} /> : t('value.unknown')}</dd></div>

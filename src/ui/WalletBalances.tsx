@@ -1,7 +1,6 @@
 // The menu owns the subscriptions. Closing it or switching accounts discards
 // its last read. Results use a fresh read, independent of the form's snapshot.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { SEPOLIA, SEPOLIA_WATCH } from '../config/bridge.ts';
 import { spendableNative } from '../core/amounts/balances.ts';
 import { toDecimalString } from '../core/amounts/format.ts';
 import { positionOf } from '../core/pool/position.ts';
@@ -43,7 +42,7 @@ function EthereumBalances({ svc, move, address, refresh }: Account & { move: Mov
   const read = useCallback(() => move.walletBalances(address), [move, address]);
   const state = useRead(read, svc.factories.now, refresh);
   const data = state.last?.data;
-  const { nativeCurrency, explorerName, explorerUrl } = SEPOLIA;
+  const { chainName, nativeCurrency, explorerName, explorerUrl, walletTokens } = svc.net.bridge!;
   const link = (value: bigint, asset: Asset & { address?: string }) => {
     const url = asset.address ? `${explorerUrl}/token/${asset.address}?a=${address}` : `${explorerUrl}/address/${address}`;
     return <a href={url} rel="noopener noreferrer" target="_blank" title={t('wallet.explorer', { symbol: asset.symbol, explorer: explorerName })}>
@@ -51,11 +50,11 @@ function EthereumBalances({ svc, move, address, refresh }: Account & { move: Mov
     </a>;
   };
   return <>
-    <h4 className="wallet-group-title">{SEPOLIA.chainName}</h4>
+    <h4 className="wallet-group-title">{chainName}</h4>
     <ReadNotice {...state} />
     {data && <dl className="kv">
-      <div><dt>{SEPOLIA_WATCH.PDEX.symbol}</dt><dd>{link(data.pdex, SEPOLIA_WATCH.PDEX)}</dd></div>
-      <div><dt>{SEPOLIA_WATCH.USDT.symbol}</dt><dd>{link(data.usdt, SEPOLIA_WATCH.USDT)}</dd></div>
+      <div><dt>{walletTokens.PDEX.symbol}</dt><dd>{link(data.pdex, walletTokens.PDEX)}</dd></div>
+      <div><dt>{walletTokens.USDT.symbol}</dt><dd>{link(data.usdt, walletTokens.USDT)}</dd></div>
       <div><dt>{t('wallet.gas')}</dt><dd>{link(data.gas, nativeCurrency)}</dd></div>
     </dl>}
   </>;
@@ -113,8 +112,8 @@ export function NowInWallet({ svc, address, move }: Account & { move?: MoveContr
   const { session, net } = svc;
   const read = useCallback(async () => {
     if (move) {
-      const b = await move.walletBalances(address);
-      return { pdex: amount(b.pdex, SEPOLIA_WATCH.PDEX), usdt: amount(b.usdt, SEPOLIA_WATCH.USDT) };
+      const b = await move.walletBalances(address), { PDEX, USDT } = net.bridge!.walletTokens;
+      return { pdex: amount(b.pdex, PDEX), usdt: amount(b.usdt, USDT) };
     }
     const b = await session!.balances(address);
     return { pdex: amount(b.native.free, net.assets.PDEX), usdt: amount(b.usdt.balance, net.assets.USDT!) };

@@ -1,6 +1,6 @@
 import { journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
 import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
-import { bridgeContracts, SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
+import { bridgeContracts, walletToken } from '../../config/bridge.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
@@ -706,14 +706,13 @@ export class MoveController {
     return { chainId: b.chainId, chainName: b.chainName, rpcUrl: b.rpcUrl, explorerUrl: b.explorerUrl, nativeCurrency: b.nativeCurrency };
   }
   /** A display preference only. Never switch chains or change the move result. */
-  async watchSepoliaToken(asset: AssetKey): Promise<void> {
-    const p = this.provider, version = this.version, bridge = this.d.net.bridge;
-    if (!p || this.stopped || !this.s.evmAccount || this.s.evmWrongChain || this.s.busy
-      || bridge?.chainId !== SEPOLIA.chainId || bridge.tokens[asset] !== SEPOLIA.tokens[asset]) return;
+  async watchToken(asset: AssetKey): Promise<void> {
+    const p = this.provider, version = this.version, bridge = this.d.net.bridge, token = walletToken(bridge, asset);
+    if (!p || !bridge || !token || this.stopped || !this.s.evmAccount || this.s.evmWrongChain || this.s.busy) return;
     try {
       const chain = await p.request({ method: 'eth_chainId' });
-      if (BigInt(chain) !== BigInt(SEPOLIA.chainId) || version !== this.version) return;
-      await p.request({ method: 'wallet_watchAsset', params: { type: 'ERC20', options: { ...SEPOLIA_WATCH[asset] } } });
+      if (BigInt(chain) !== BigInt(bridge.chainId) || version !== this.version) return;
+      await p.request({ method: 'wallet_watchAsset', params: { type: 'ERC20', options: { address: token.address, symbol: token.symbol, decimals: token.decimals } } });
     } catch { /* Declined or unsupported. The contract remains available for manual import. */ }
   }
 

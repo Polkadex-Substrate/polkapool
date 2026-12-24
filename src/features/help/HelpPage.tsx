@@ -119,7 +119,7 @@ function HelpContent({ net, build, loadRelease, target }: HelpProps & { target?:
           </details>
           </Fragment>
         ))}
-        {net?.isTestnet && net.bridge?.chainId === SEPOLIA.chainId && <details className="faq-item">
+        {net?.bridge && <details className="faq-item">
           <summary>{t('help.q.missingToken')}<ChevronIcon className="chev" /></summary>
           <p>{t('help.missingToken', vars)}</p>
         </details>}
