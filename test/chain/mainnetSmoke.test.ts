@@ -82,7 +82,7 @@ test('with the mainnet config as it is: NOT READY, each null named, what the cha
   // testnet genesis, the genesis check fails rather than reporting a null.
   expect(r.out).toContain(`FAILED  genesis: config 0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c, chain ${FIX.genesisHash}`);
   expect(r.out).not.toContain('NOT SET genesis');
-  expect(r.out).toContain('NOT SET minimum spec: the config is null, the chain runs 394');
+  expect(r.out).toContain('ok      runtime 394, the config needs at least 394');
   for (const m of ['assets.USDT', 'pool.lpTokenId', 'status.publicKeys', 'rpc.crossCheck or limits.singleSourceSwapCapUsdt']) expect(r.out).toContain(`NOT SET config ${m} is null`);
   expect(r.out).toContain('NOT SET the session checks (self-check, quotes, fee, call, cross-check) wait for the values above');
   expect(r.out).toMatch(/^NOT READY$/m);

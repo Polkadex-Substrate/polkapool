@@ -39,6 +39,12 @@ describe('who may swap', () => {
     expect(swap({ trial: trial([ALICE.toLowerCase()]) })).toMatchObject({ code: 'trialWallet' });
     expect(swap({ trial: trial([`${ALICE} `]) })).toMatchObject({ code: 'trialWallet' });
   });
+  test('it is said before an amount is typed, and after what stops everyone', () => {
+    const empty = { account: BOB, amount: { ok: false as const, reason: 'empty' as const }, quote: null };
+    expect(swap(empty)).toMatchObject({ code: 'trialWallet' });
+    expect(swap({ ...empty, statusAllows: false })).toMatchObject({ code: 'status' });
+    expect(swap({ ...empty, account: ALICE })).toMatchObject({ code: 'empty' });
+  });
   test('without a wallet the next step is still to connect one', () => {
     expect(swap({ account: null, trial: trial([]) })).toMatchObject({ code: 'connect' });
   });
@@ -95,6 +101,9 @@ describe('the pool', () => {
     expect(add(ALICE, trial([]))).toMatchObject({ code: 'trialWallet' });
     expect(add(null, trial([]))).toMatchObject({ code: 'connect' });
   });
+  test('a deposit says so before an amount is typed', () => {
+    expect(preflightAdd({ ...pool, account: BOB, trial: trial([ALICE]), held: 0n, statusAllows: true, side: 'USDT', amount: { ok: false, reason: 'empty' }, typedDecimals: 6 } as unknown as AddContext).issues[0]).toMatchObject({ code: 'trialWallet' });
+  });
   test('a withdrawal never does: anyone holding shares can leave', () => {
     expect(preflightRemove({ ...pool, account: BOB, trial: trial([]), held: 1_000_000_000n, request: { kind: 'percent', percent: 50 } } as unknown as RemoveContext).issues).toEqual([]);
   });
@@ -127,7 +136,7 @@ describe('the settings', () => {
   });
   test('the copy says it plainly', () => {
     const copy = COPY as Record<string, string>;
-    expect(copy['trial.wallet']).toBe('Only test wallets can trade for now.');
+    expect(copy['trial.wallet']).toBe('Only approved wallets can trade for now.');
     expect(copy['trial.cap']).toBe('During this test each swap is limited to {cap}, with price protection counted.');
   });
 });

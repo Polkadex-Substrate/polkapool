@@ -51,7 +51,6 @@ describe('mainnet fails closed while values are null', () => {
     const v = validateNetwork(MAINNET);
     expect(v.ok).toBe(false);
     expect(v.problems).toEqual([
-      'required value is null: minSpecVersion',
       'required value is null: assets.USDT',
       'required value is null: pool.lpTokenId',
       'required value is null: status.publicKeys',
@@ -108,6 +107,9 @@ describe('mainnet values pinned from the chain', () => {
     // The status keys come from the mainnet ceremony: three distinct keys, none of them a testnet key.
     const keys = MAINNET.status.publicKeys, testnetKeys: readonly string[] = TESTNET.status.publicKeys ?? [];
     if (keys !== null) expect(new Set(keys).size === 3 && !keys.some((k) => testnetKeys.includes(k)), 'mainnet status keys').toBe(true);
+  });
+  test('the runtime floor is the version mainnet runs, with the bridge pallets in it (#110)', () => {
+    expect(MAINNET.minSpecVersion).toBe(394);
   });
   test('mainnet USDT must be sufficient', () => {
     if (usdt === null) { expect(requiredNulls(MAINNET)).toContain('assets.USDT'); return; }
@@ -367,4 +369,8 @@ describe('testnet faucet base (DECISIONS 278)', () => {
   test('a faucet base on a network that is not a testnet is refused', () => {
     expect(validateConfig({ ...MAINNET, faucetUrl: FAUCET })).toContain('faucetUrl is set on a network that is not a testnet; only a testnet has a faucet');
   });
+});
+
+test('no network lets a transfer expire, so "a move never expires" stays true (#114, DECISIONS 302)', () => {
+  for (const net of Object.values(NETWORKS)) if (net.bridge) expect(net.bridge.timeoutSeconds, net.id).toBe(0);
 });
