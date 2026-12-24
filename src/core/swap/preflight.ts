@@ -15,8 +15,9 @@
 //   figures), the pool's own minimum against an exact-in output,
 //   balances read, fee estimated, input balance (with the fee when
 //   paid in the same token), fee payable, the receiving wallet's minimum,
-//   the limited test's swap limit, single-source cap. While a limited test runs
-//   (DECISIONS 309), a wallet that is not listed stops right after connecting.
+//   single-source cap. While a limited test runs (DECISIONS 309), a wallet
+//   that is not listed stops right after connecting, and its swap limit comes
+//   before the balances.
 //
 // One rule, one place (UX rule 5.11, third rule): the Max button and the
 // balance check use the same buffered fee, so Max always passes.
@@ -221,6 +222,12 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   if (c.kind === 'exactIn' && c.quote.amountOut > poolOut) {
     return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'swap.maxAtOnce', { asset: { text: c.to }, limit: amt(largestInputForOut(poolOut, c.reserves.in, c.reserves.out), c.from, 'down') }));
   }
+  const spend = maxBig(spendOf(c.kind, c.quote, c.protection.bps), c.signed?.spend ?? 0n);
+  // The limited test's limit, before the balances: "use at most 15" must not lead to an amount the limit refuses.
+  // Buying counts the most USDT the call can take. A sale counts the USDT quoted: the chain has no maximum for it.
+  if (c.trial && trialRefusal(c.trial, c.account, c.from === 'USDT' ? spend : c.quote.amountOut)) {
+    return result(block('trialCap', 'trial.cap', null, { cap: amt(c.trial.maxSwapUsdt, 'USDT', 'down') }));
+  }
   if (!c.balances) return result(idle('balances', 'swap.readingBalances'));
   if (c.fee === null) return result(idle('feeEstimating', 'swap.estimatingFee'));
   if (c.fee === 'failed') return result(block('feeFailed', 'preflight.feeFailed', null));
@@ -229,7 +236,6 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const { native, usdt } = c.balances;
   const ed = c.minBalances.PDEX;
   const feeBuf = feeWithBuffer(c.fee, c.feeBufferBps);
-  const spend = maxBig(spendOf(c.kind, c.quote, c.protection.bps), c.signed?.spend ?? 0n);
   const feeSpendable = spendableNative(native, ed, true); // fees always leave the 1 PDEX minimum
   // Unclamped: negative when the wallet is below its minimum, so "add at least"
   // names everything missing (UX rule 5.11), not just the fee.
@@ -293,10 +299,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
     return result(block('belowAssetMinimum', 'preflight.receiveAtLeastUsdt', null, { min: amt(usdtMin, 'USDT', 'up') }), feePayer);
   }
 
-  // 6. The limited test's limit, on the most USDT the call can move; then the single-source cap (LLD 3.5a).
-  if (c.trial && trialRefusal(c.trial, c.account, c.from === 'USDT' ? spend : c.quote.amountOut)) {
-    return result(block('trialCap', 'trial.cap', null, { cap: amt(c.trial.maxSwapUsdt, 'USDT', 'down') }), feePayer);
-  }
+  // 6. The single-source cap (LLD 3.5a).
   if (c.integrity.singleSource && c.singleSourceCapUsdt !== null) {
     const size = usdtSideOf(c.from === 'PDEX', c.quote.amountIn, c.quote.amountOut);
     if (size > c.singleSourceCapUsdt) {

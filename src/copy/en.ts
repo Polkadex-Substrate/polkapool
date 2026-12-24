@@ -723,7 +723,7 @@ export const COPY = Object.freeze({
   'wallet.connectWith': 'Connect {name}',
   'wallet.connecting': 'Waiting for your wallet.',
   'trial.wallet': 'Only test wallets can trade for now.',
-  'trial.cap': 'During this test each swap is limited to {cap}.',
+  'trial.cap': 'During this test each swap is limited to {cap}, with price protection counted.',
   'wallet.connectFirst': 'Connect a Polkadex wallet to swap.',
   'wallet.unnamed': 'without a name',
   'wallet.disconnect': 'Disconnect',

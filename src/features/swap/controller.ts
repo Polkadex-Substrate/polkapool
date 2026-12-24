@@ -142,8 +142,8 @@ export function pairBlocked(check: PreflightResult): boolean {
   ].includes(i.code));
 }
 
-/** The blocks for an amount that the balances cannot cover with the fee (issue 329). */
-const OVER_BALANCE: readonly PreflightCode[] = ['notEnough', 'keepMin', 'feeShort'];
+/** The blocks for an amount that the balances cannot cover with the fee (issue 329), or that the limited test refuses. */
+const OVER_BALANCE: readonly PreflightCode[] = ['notEnough', 'keepMin', 'feeShort', 'trialCap'];
 
 const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
 const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');

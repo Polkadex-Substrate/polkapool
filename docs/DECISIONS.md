@@ -4352,10 +4352,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     `MAINNET.trial` lists the wallets that may swap or add to the pool and
     the most one swap may move: 10 USDT. The list ships empty, so nobody can
     trade until a reviewed change adds a wallet. The form, the review and the
-    last guard before the wallet all check it. A swap counts the most USDT
-    its call can move, so an exact PDEX amount counts the maximum, not the
-    quote. A deposit needs a listed wallet but has no amount limit, because
-    the first deposit sets up the pool. A withdrawal is never stopped. A
+    last guard before the wallet all check it. Buying counts the most USDT
+    the call can take, price protection included. Selling counts the USDT
+    quoted: the chain has no maximum for a sale, so it can bring in a little
+    more when the price improves. A deposit needs a listed wallet but has no
+    amount limit. A withdrawal is never stopped. A
     bridge is refused while the trial is on, because transfers do not check
     the list. This opens nothing: the features stay off and
     `validateNetwork` still refuses mainnet. It is a rule of this app only.
