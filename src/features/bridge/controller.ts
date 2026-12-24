@@ -789,7 +789,7 @@ export class MoveController {
       this.update({ evmWrongChain: false, evmAccount: walletAccount(accounts), review: null, error: null });
     } catch (e) { if (version === this.version && this.provider === provider) this.disconnectEvm(failure(e) === 'move.evmWalletAddress' ? 'move.evmWalletAddress' : 'move.evmDisconnected'); }
   }
-  /** "Switch to Sepolia" after the wallet moved away. */
+  /** "Switch to" the bridge's Ethereum network after the wallet moved away. */
   async switchEvmChain(): Promise<void> {
     const provider = this.provider;
     if (!provider || this.s.busy || this.stopped) return;

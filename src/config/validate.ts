@@ -6,8 +6,19 @@ import type { FeatureFlags } from './flags.ts';
 import { U128_MAX } from '../core/amounts/rounding.ts';
 import { isValidAssetId } from '../core/encoding/assetKind.ts';
 import { capProblems } from '../core/bridge/caps.ts';
-import { walletToken } from './bridge.ts';
+import { walletToken, type BridgeConfig } from './bridge.ts';
 import { POLKADEX_EXPLORER_URL, type AssetConfig, type PolkadexNetworkConfig } from './networks.ts';
+
+/** PDEX is its own bridge contract. USDT may sit behind a gateway, but is never PDEX or the host. */
+function walletTokensValid(b: Readonly<BridgeConfig>): boolean {
+  try {
+    const pdex = walletToken(b, 'PDEX')!, usdt = walletToken(b, 'USDT')!;
+    const address = usdt.address.toLowerCase();
+    return pdex.address.toLowerCase() === b.tokens.PDEX.toLowerCase() && address !== b.tokens.PDEX.toLowerCase() && address !== b.host.toLowerCase()
+      && [pdex, usdt].every((t) => /^0x[0-9a-fA-F]{40}$/.test(t.address) && !/^0x0+$/.test(t.address) && !!t.symbol.trim() && t.symbol.length <= 11
+        && Number.isInteger(t.decimals) && t.decimals >= 0 && t.decimals <= 30);
+  } catch { return false; } // A missing token or field.
+}
 
 const GENESIS_RE = /^0x[0-9a-f]{64}$/;
 /** Prefix 88 addresses start with es and have 49 characters. */
@@ -114,11 +125,7 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     if (!/^0x[0-9a-fA-F]{40}$/.test(b.host) || /^0x0+$/.test(b.host)) out.push('bridge.host invalid');
     const tokens = [b.tokens.PDEX, b.tokens.USDT];
     if (tokens.some((t) => !/^0x[0-9a-fA-F]{40}$/.test(t) || /^0x0+$/.test(t)) || tokens[0]!.toLowerCase() === tokens[1]!.toLowerCase()) out.push('bridge.tokens invalid');
-    if (!b.walletTokens || (['PDEX', 'USDT'] as const).some((asset) => {
-      const token = walletToken(b, asset);
-      return !token || !/^0x[0-9a-fA-F]{40}$/.test(token.address) || /^0x0+$/.test(token.address) || !token.symbol.trim()
-        || token.symbol.length > 11 || !Number.isInteger(token.decimals) || token.decimals < 0 || token.decimals > 30;
-    })) out.push('bridge.walletTokens invalid');
+    if (!walletTokensValid(b)) out.push('bridge.walletTokens invalid');
     if (!isValidAssetId(b.nativeAssetId)) out.push('bridge.nativeAssetId is not a u128 decimal string');
     if (!b.nativeCurrency.symbol.trim() || !b.nativeCurrency.name.trim() || !Number.isInteger(b.nativeCurrency.decimals) || b.nativeCurrency.decimals < 0 || b.nativeCurrency.decimals > 30) out.push('bridge.nativeCurrency invalid');
     if (!/^SUBSTRATE-[A-Z0-9]{4}$/.test(b.stateMachine) || !/^0x[0-9a-fA-F]{16}$/.test(b.palletId)) out.push('bridge peer invalid');

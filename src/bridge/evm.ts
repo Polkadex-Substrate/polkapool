@@ -125,6 +125,9 @@ export class EvmBridge {
     if (uint(await this.read(route.contract, call('paused()'))) !== 0n || uint(await this.read(host, call('frozen()'))) !== 0n) throw new Error('move.paused');
     const token = route.asset === 'PDEX' ? route.contract : returnedAddress(await this.read(route.contract, call('underlying()')));
     if (Number(uint(await this.read(token, call('decimals()')))) !== route.evmDecimals) throw new Error('move.routeMismatch');
+    // The wallet panel and "Add to wallet" use the configured token, so it must be the one the bridge contract moves.
+    const held = walletToken(this.config, route.asset);
+    if (held?.address.toLowerCase() !== token.toLowerCase() || held.decimals !== route.evmDecimals) throw new Error('move.routeMismatch');
     return token;
   }
   /**

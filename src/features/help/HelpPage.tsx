@@ -10,7 +10,7 @@ import { useAppServices } from '../../ui/AppServices.tsx';
 import { moveDirection } from '../status/direction.ts';
 import { helpMoveOutKey } from '../../core/status/view.ts';
 import { limitVars } from '../swap/format.ts';
-import { SEPOLIA } from '../../config/bridge.ts';
+import { SEPOLIA, walletToken } from '../../config/bridge.ts';
 import { windowText } from '../bridge/windowText.ts';
 
 /** Short answers, each a native details element (UX rule 5.4). */
@@ -119,7 +119,7 @@ function HelpContent({ net, build, loadRelease, target }: HelpProps & { target?:
           </details>
           </Fragment>
         ))}
-        {net?.bridge && <details className="faq-item">
+        {walletToken(net?.bridge, 'USDT') && <details className="faq-item">
           <summary>{t('help.q.missingToken')}<ChevronIcon className="chev" /></summary>
           <p>{t('help.missingToken', vars)}</p>
         </details>}

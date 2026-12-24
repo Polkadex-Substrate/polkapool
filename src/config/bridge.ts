@@ -107,11 +107,15 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
 export function walletToken(bridge: Readonly<BridgeConfig> | null | undefined, asset: 'PDEX' | 'USDT'): Readonly<WalletToken> | null {
   if (!bridge || bridge.walletTokens.chainId !== bridge.chainId) return null;
   const token = bridge.walletTokens[asset];
-  return token.bridgeContract === bridge.tokens[asset] ? token : null;
+  return token.bridgeContract.toLowerCase() === bridge.tokens[asset].toLowerCase() ? token : null;
 }
 
 /** Refuse pasted contract addresses even when moving the other asset. */
 export function bridgeContracts(bridge: Readonly<BridgeConfig>): string[] {
-  const { host, tokens, walletTokens } = bridge;
-  return [...new Set([host, tokens.PDEX, tokens.USDT, walletTokens.PDEX.address, walletTokens.USDT.address])];
+  const { host, tokens } = bridge, contracts = new Set<string>([host, tokens.PDEX, tokens.USDT]);
+  for (const asset of ['PDEX', 'USDT'] as const) {
+    const token = walletToken(bridge, asset);
+    if (token) contracts.add(token.address);
+  }
+  return [...contracts];
 }
