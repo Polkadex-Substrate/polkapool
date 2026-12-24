@@ -159,6 +159,16 @@ describe('move review, submission and resume', () => {
     if (kind === 'nativeBudget') vi.mocked(f.evm.quote).mockResolvedValue({ ...f.q, nativeBalance: 0n });
     await f.c.review(); expect(f.c.getSnapshot().error).toBe(error); expect(f.c.getSnapshot().review).toBeNull(); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });
+  test('PDEX that moves in to an empty wallet needs no PDEX warning: it brings its own (#108)', async () => {
+    for (const asset of ['PDEX', 'USDT'] as const) {
+      const f = setup(); await f.c.connect(f.provider);
+      f.f.setBalances({ native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } });
+      if (asset === 'PDEX') vi.mocked(f.chain.route).mockResolvedValue({ ...route, asset, localDecimals: 12, evmDecimals: 12 });
+      vi.mocked(f.evm.quote).mockResolvedValue({ ...f.q, balance: 10n ** 13n });
+      f.c.setForm({ asset, text: '2' }); await f.c.review();
+      expect(f.c.getSnapshot()).toMatchObject({ error: null, review: { pdexLacking: asset === 'PDEX' ? null : 1_100_000_000_000n } }); f.c.stop();
+    }
+  });
   test('missing EVM wallets and paused routes cannot connect, and a user rejection is explained', async () => {
     const f = setup(); await f.c.connect(null); expect(f.c.getSnapshot().error).toBe('move.noEvmWallet');
     f.provider.request.mockRejectedValueOnce(new Error('user denied')); await f.c.connect(f.provider); expect(f.c.getSnapshot().error).toBe('move.walletCancelled');

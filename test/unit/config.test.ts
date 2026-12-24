@@ -110,6 +110,9 @@ describe('mainnet values pinned from the chain', () => {
   });
   test('the runtime floor is the version mainnet runs, with the bridge pallets in it (#110)', () => {
     expect(MAINNET.minSpecVersion).toBe(394);
+    // A config without one is still refused.
+    expect(requiredNulls({ ...MAINNET, minSpecVersion: null })).toEqual(['minSpecVersion', ...requiredNulls(MAINNET)]);
+    expect(validateNetwork({ ...TESTNET, minSpecVersion: null })).toEqual({ ok: false, problems: ['required value is null: minSpecVersion'] });
   });
   test('mainnet USDT must be sufficient', () => {
     if (usdt === null) { expect(requiredNulls(MAINNET)).toContain('assets.USDT'); return; }
