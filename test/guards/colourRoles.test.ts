@@ -54,7 +54,9 @@ function violations(text: string) {
       if (/[a-z]/.test(unknown)) bad.push(d.toString());
     }
     if (/gradient\(/.test(value) && paints.includes(tokens.accent) && paints.includes(tokens.violet)) bad.push('brand gradient');
-    if (['color', '-webkit-text-fill-color'].includes(d.prop)) {
+    // The logo's "Polka" is the one pink text (#479): 19 px bold, checked in icons.test.tsx.
+    const logo = d.parent?.type === 'rule' && d.parent.selector === '.brand-first' && d.prop === 'color' && d.value === 'var(--accent)';
+    if (!logo && ['color', '-webkit-text-fill-color'].includes(d.prop)) {
       const icon = d.parent?.type === 'rule' && ['.step-done .step-dot', '.step-error .step-dot'].includes(d.parent.selector);
       const audited = /^var\(--(text|text-2|text-3|on-accent|success|success-figure|warning|blue|danger)\)$/;
       if (!['inherit', 'currentcolor'].includes(value) && !(icon && d.value === 'var(--bg)') && !audited.test(d.value)) bad.push(d.toString());
@@ -84,7 +86,7 @@ test('all paints use the palette without brand gradients or unsafe text colours'
 
 test.each(['color:#6745d2', 'color:var(--disabled)', 'color:var(--accent)', 'color:var(--panel)', 'color:rgba(255,255,255,0.05)',
   'color:var(--blue);background:var(--blue-soft)', 'background-image:linear-gradient(red,lime)', 'caret-color:gold',
-  '--text:#6745d2', 'color:var(--missing)', 'color:#a48fe4', 'color:var(--alias)', 'background:tomato', 'color:hsl(10 40% 70%)',
+  '--text:#6745d2', '-webkit-text-fill-color:var(--accent)', 'color:var(--missing)', 'color:#a48fe4', 'color:var(--alias)', 'background:tomato', 'color:hsl(10 40% 70%)',
   'box-shadow:0 0 1px rgba(9,9,231,0.1)', 'background-image:linear-gradient(var(--accent),var(--violet))'])(
   'reject a planted violation, %s', decl => {
     expect(violations(':root { --blue:#148fe8; --blue-soft:rgba(20,143,232,0.16); --disabled:#77777d; --alias:var(--violet); --accent:#e6007a; --violet:#6745d2 } a{' + decl + '}')).not.toEqual([]);

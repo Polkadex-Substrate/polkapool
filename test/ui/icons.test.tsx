@@ -62,6 +62,16 @@ describe('brand colours and size', () => {
     const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
     for (const colour of ['#ffffff', '#00e676']) expect(contrast(colour, '#191923')).toBeGreaterThanOrEqual(3);
   });
+  // #479: the CEO chose "Polka" in pink and "pool" in white, 24 Dec 2026.
+  test('the name is pink and white, large enough for pink on the header, and still one word', () => {
+    const css = readFileSync('src/ui/styles.css', 'utf8');
+    expect(css).toMatch(/\.brand-first \{ color: var\(--accent\); \}/);
+    const brand = /^\.brand \{[^}]*\}/m.exec(css)![0];
+    expect(brand).toContain('color: var(--text)'); expect(brand).toContain('font-weight: 700');
+    // Bold text from 14 pt (18.66 px) counts as large, so it needs 3:1. Pink on the page has 4.4:1.
+    expect(Number(/font-size: (\d+)px/.exec(brand)![1])).toBeGreaterThanOrEqual(19);
+    expect((luminance('#e6007a') + 0.05) / (luminance('#08080c') + 0.05)).toBeGreaterThanOrEqual(3);
+  });
   test('the header logo mark renders 32 px wide and keeps its square proportion', () => {
     const svg = render(<BrandMark className="brand-mark" />).container.querySelector('svg')!;
     expect(svg.getAttribute('width')).toBe('32');
