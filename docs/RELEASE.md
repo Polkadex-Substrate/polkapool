@@ -725,6 +725,25 @@ PASS on the same release candidate. Its other launch criteria still apply.
 Two days of PASS comments demonstrate the workflow. Keep #228 open until
 the full five-day count is met. Development can continue while evidence accrues.
 
+### Daily mainnet check (#496)
+
+The workflow `daily-mainnet-check` runs at 07:47 UTC each day, and by hand from
+Actions on `main`. It holds no secret and changes nothing.
+
+- **Before the first `vX.Y.Z-mainnet` tag** it reports SKIP: the address shows
+  the look-only preview.
+- **After it**, the live commit must carry a signed release tag
+  (`check-tag.sh mainnet`), be on main and match a fresh build file by file, with
+  a valid signed status file (`verify-live.sh mainnet --daily`). Then
+  `mainnet-smoke.mjs` compares the settings of that release with the chain.
+- **A failure** is written on
+  [#496](https://github.com/Polkadex-Substrate/polkapool/issues/496). A good day
+  writes nothing. If the app itself is wrong, halt first (section 7b).
+
+A change to the app between two daily runs is not seen until the next run.
+To run the same reads on your Mac: `git fetch main --tags`, then
+`node scripts/ci/daily-mainnet-check.mjs`.
+
 ## 6a. Tag the release
 
 Make the release tag BEFORE the deploy, on your Mac, from the clean checkout

@@ -46,7 +46,7 @@ esac
 # version of this verifier checks that build, with the release's own status keys.
 DAILY=0
 if [ "${2:-}" = --daily ]; then
-  [ "$1" = testnet ] && [ -n "${3:-}" ] && cd "$3" || { echo "FAIL verify-live: expected the testnet release directory"; exit 1; }
+  [ -n "${3:-}" ] && cd "$3" || { echo "FAIL verify-live: expected the release directory"; exit 1; }
   DAILY=1
 fi
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi

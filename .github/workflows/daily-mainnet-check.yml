@@ -1,0 +1,58 @@
+name: daily-mainnet-check
+
+on:
+  schedule:
+    - cron: '47 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: daily-mainnet-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.daily.outputs.commit }}
+      result: ${{ steps.daily.outputs.result }}
+      failure: ${{ steps.daily.outputs.failure }}
+      retried: ${{ steps.daily.outputs.retried }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify the live mainnet release
+        id: daily
+        run: node scripts/ci/daily-mainnet-check.mjs
+
+  report:
+    if: always() && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Write a failure on the mainnet watch issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_STATE: ${{ needs.check.result }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+          RESULT: ${{ needs.check.outputs.result }}
+          FAILURE: ${{ needs.check.outputs.failure }}
+        run: |
+          if [ "$CHECK_STATE" = success ] && { [ "$RESULT" = PASS ] || [ "$RESULT" = SKIP ]; }; then exit 0; fi
+          gh issue comment 496 --repo "$GITHUB_REPOSITORY" --body "$(date -u +%F) UTC | live commit ${COMMIT:-unknown} | FAIL - ${FAILURE:-Check did not complete.} | https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
