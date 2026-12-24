@@ -118,7 +118,7 @@ A pull request from a maintainer gets the same review as any other.
 
 ## 5. Decision numbers
 
-`docs/DECISIONS.md` takes the next free number, gap-free;
+`docs/DECISIONS.md` takes the next free number, gap-free, in one to three lines;
 `test/guards/qualityDocs.test.ts` fails on a gap or a duplicate.
 
 - Several branches can be open at once, so before taking a number search

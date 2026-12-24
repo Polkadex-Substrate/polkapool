@@ -336,7 +336,7 @@ reproducible build (`npm run release:build`, `bash scripts/release/repro-check.s
 the Cloudflare Worker deploy, the signed status file (two of three keys; the
 Worker serves it from KV), the live checks, tagging, rollback and the IPFS
 backup. Content-addressed hosting with DNSLink is the later step it marks as
-such. Deviations from the design document are recorded in `docs/DECISIONS.md`.
+such. Deviations from the design document are recorded in `docs/DECISIONS.md`, with the full history in `docs/archive/`.
 
 ## Licence
 
