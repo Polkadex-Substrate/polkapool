@@ -655,9 +655,10 @@ npm run dev
 `npm run diagnose` is read-only (DNS, websocket, metadata, genesis, minimum
 spec). Never change the genesis check to make an endpoint connect.
 
-### 8.3 Test-driven development (AGENTS.md)
+### 8.3 Tests by level (AGENTS.md)
 
-For every behaviour change or bug fix: write the acceptance or regression
+Every change is MONEY, NORMAL or LIGHT, and the highest level touched counts.
+NORMAL has tests in the same pull request, LIGHT needs none. For MONEY: write the acceptance or regression
 test, run it, confirm it fails for the intended reason, commit it
 (`test(red): ...`), then the smallest change that passes (`fix: ...` or
 `feat: ...`), then refactor with tests green. Characterization tests may pass
@@ -671,7 +672,7 @@ Report environment-blocked checks as blocked, never as passed.
 |---|---|
 | `npm run typecheck` | `tsc --noEmit`, strict, erasable syntax only, `.ts` import extensions |
 | `npx vitest run <files>` | while iterating: only the affected tests |
-| `npm run test:coverage` | the whole suite with the 100% gate |
+| `npm run test:coverage` | the whole suite with the coverage gates (8.6) |
 | `npm run build` | `dist/` plus postbuild files |
 | `npm run guards` | all 20 guards on the real tree (build first, or seven guards fail closed on a missing `dist/index.html`) |
 | `npm run check` | typecheck, build, coverage, guards |
@@ -725,9 +726,11 @@ Never weaken a guard to make a change pass; fix the change.
 
 ### 8.6 Coverage
 
-100% lines, statements, branches and functions over `src/**/*.ts(x)`,
-`scripts/release/lib/**/*.ts` and `worker/**/*.ts` (`vitest.config.ts`).
-No new ignore pragmas (AGENTS.md rule 4). Two exist and are an open item
+Measured: `src/**/*.ts(x)`, `scripts/release/lib/**/*.ts`,
+`scripts/spikes/lib/**/*.ts` and `worker/**/*.ts` (`vitest.config.ts`). Each MONEY
+path needs 100% lines, statements, branches and functions, and all of it together
+90%. The paths are listed in AGENTS.md; `test/guards/coverageLevels.test.ts`
+keeps both lists equal. No new ignore pragmas (AGENTS.md, Coverage). Two exist and are an open item
 (DECISIONS 239). The CLI scripts (`scripts/release/*.mjs`,
 `scripts/spikes/*.mjs`, `scripts/guards/lockfile-audit.mjs`) are outside both
 typecheck and coverage today (REL-21, DECISIONS 237); their behaviour is
@@ -810,9 +813,8 @@ throwaway account). Run them with `node --experimental-strip-types`.
   Do not use the hosting site's "Update branch" or "Resolve conflicts"
   buttons: a web merge once dropped hundreds of lines silently. Merge and
   resolve locally, run `npm run check`, push.
-- Review matched to risk: money path (amounts, signing, tracking, status,
-  release and deploy scripts) gets an independent full review; UI and docs a
-  lighter one. UX changes start from a written design spec and get a
+- Review by level (AGENTS.md): MONEY gets a separate full review, NORMAL one
+  review, LIGHT the author's own check. UX changes start from a written design spec and get a
   fidelity review against screenshots.
 - `npm run check`, the repro check and `npx playwright test --list` before
   every push; `npm run test:e2e` on a machine with Chromium.
@@ -885,7 +887,7 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
 ## 11. Known gaps and traps
 
 - **Two coverage ignore pragmas** in `src/core/pool/plan.ts` and
-  `src/core/amm/liquidity.ts` contradict AGENTS.md rule 4 (DECISIONS 239).
+  `src/core/amm/liquidity.ts` are the only exceptions AGENTS.md (Coverage) allows (DECISIONS 239, 252).
 - **CLI scripts are not typechecked** (347 strict errors, DECISIONS 237).
 - **Runtime coverage (S6-9, #101).** The browser and fake ledger default to
   testnet spec 394, transaction version 3. The 393 upgrade-note test covers

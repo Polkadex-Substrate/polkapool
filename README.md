@@ -98,7 +98,7 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 | `npm run diagnose:bridge` | Read-only Sepolia route, token mapping, precision and fee checks |
 | `npm run build` | Production build to `dist/` plus `dist/version.json`, `dist/_headers`, `dist/sbom.cdx.json` and `dist/release-manifest.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
-| `npm run test:coverage` | The same, enforcing 100% lines, statements, branches and functions across all application TypeScript, including adapters and UI |
+| `npm run test:coverage` | The same, enforcing 100% coverage of the MONEY code and 90% of all measured TypeScript together (AGENTS.md, Coverage) |
 | `npm run typecheck` | `tsc --noEmit`, strict |
 | `npm run guards` | Every guard on the real tree; needs `npm run build` first |
 | `npm run audit` | Scan installed production and development dependencies; fail on high or critical advisories (requires registry access) |
@@ -118,10 +118,11 @@ Releases (Cloudflare Workers static assets at swap-testnet.polkadex.ee, later
 swap.polkadex.ee), the status key ceremony, signing the status file, rollback
 and the version check: see [docs/RELEASE.md](docs/RELEASE.md).
 
-Changes follow test-driven development: add a regression or acceptance test,
-run it and confirm its failure, implement the smallest fix, then refactor
-with the tests green. Characterization tests document existing behavior.
-Coverage includes every runtime `.ts` and `.tsx` file under `src/`; only type
+Testing and review match the risk of a change: MONEY (transactions, amounts,
+wallets, the bridge, releases and checks) is strictly test-driven, NORMAL has
+tests in the same pull request, LIGHT (copy, styling, docs) needs no new tests.
+The levels and the paths are in [AGENTS.md](AGENTS.md).
+Coverage measures every runtime `.ts` and `.tsx` file under `src/`; only type
 declarations are excluded. Coverage reports are written to `coverage/`.
 
 ## Layout

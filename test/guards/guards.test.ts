@@ -1108,8 +1108,8 @@ describe('ignore-hints', () => {
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/OK   ignore-hints: exactly the 2 documented/);
   });
-  test('FAILS on a third hint anywhere under src, worker or the release lib, naming file and line', () => {
-    for (const where of ['src/ui/a.tsx', 'worker/index.ts', 'scripts/release/lib/x.ts']) {
+  test('FAILS on a third hint in any measured folder, naming file and line', () => {
+    for (const where of ['src/ui/a.tsx', 'worker/index.ts', 'scripts/release/lib/x.ts', 'scripts/spikes/lib/x.ts']) {
       const r = run('ignore-hints', tree({ ...good(), [where]: `a;\n  /* v8 ignore next */\n  b();\n` }));
       expect(r.code, where).toBe(1);
       expect(r.out).toContain(`FAIL ignore-hints: ${where}:2: an ignore hint that is not one of the 2 documented`);

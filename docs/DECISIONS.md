@@ -4383,3 +4383,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     USDT and has no PDEX cannot swap or move it. The review of a move into
     Polkadex says so and names the PDEX to add: the 1 PDEX minimum plus 0.1
     for fees. It warns and does not block, because the PDEX can come later.
+313. **Testing and review match risk: MONEY, NORMAL, LIGHT (CEO, 24 Dec 2026).**
+    Replaces strict test-driven development for every change. MONEY keeps it,
+    with a separate full review and 100% coverage of each path listed in
+    AGENTS.md. NORMAL has tests in the same pull request and one review. LIGHT
+    has no new tests. All measured code together keeps at least 90%. A guard
+    test compares the two lists of MONEY paths and fails when a file outside
+    them signs, sends, tracks, or imports amounts, the chain or wallets.

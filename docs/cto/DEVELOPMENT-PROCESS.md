@@ -2,8 +2,8 @@
 
 How work moves from an idea to a deployed release, written so that a new agent
 or person can pick up where the last one stopped. Read this with
-`docs/cto/README.md` (daily routine and hard rules), `AGENTS.md` (test-first
-rules) and `docs/MAINTAINER-GUIDE.md` section 8 (toolchain, commands, guards).
+`docs/cto/README.md` (daily routine and hard rules), `AGENTS.md` (the three
+levels: MONEY, NORMAL and LIGHT) and `docs/MAINTAINER-GUIDE.md` section 8 (toolchain, commands, guards).
 If this file and one of those disagree, those win; fix this file.
 
 ## 1. Roles
@@ -13,7 +13,7 @@ If this file and one of those disagree, those win; fix this file.
 | CEO | Decides product policy, approves deployments, signs status files and sets live amounts. | |
 | Maintainers | Review and merge eligible pull requests and own assigned issues. | Merge an unreviewed money-path change or bypass protection. |
 | Lead | Plans iterations, reviews results, keeps Project items current and reports to the CEO. | Counts self-review as independent review or uses merge authority for deployments or signing. |
-| Engineer | Builds one issue on one branch, test first. | Acts as the independent checker of its own work; settles a design or spend decision. |
+| Engineer | Builds one issue on one branch, tested as its level asks. | Acts as the independent checker of its own work; settles a design or spend decision. |
 | Checker | Independent review of work it did not write: reads the diff, runs the tests, tries to break the safety gates. | Fixes silently. |
 | UX reviewer | Reviews screens against the written design spec and screenshots. | |
 | Group CTO | Sets cross-project priorities; owns infrastructure (hosts, DNS, servers). Infrastructure changes go through it. | |
@@ -60,27 +60,30 @@ https://github.com/orgs/Polkadex-Substrate/projects/50
    blocked. Read the issue and closed `[Decision]` items, then search
    `docs/DECISIONS.md` for the area.
 2. **Brief.** The Lead writes the goal, the files to read, what is already
-   ruled out, the safety rules, the expected commits and the report format.
+   ruled out, the level (MONEY, NORMAL or LIGHT), the safety rules and the
+   report format. Keep it short, with exact file paths and one deliverable.
 3. **Branch** from the current `main`: `fix/...`, `feat/...`, `docs/...`,
    `chore/...`. When an old branch must be replayed on a newer main, make a
    new branch with a `-2` suffix rather than rewriting the pushed one.
-4. **Red commit:** tests only, and they fail for the intended reason. Say so
-   in the report, with the failure count.
+4. **Red commit:** required for MONEY only. Tests only, and they fail for the
+   intended reason. Say so in the pull request, with the failure count.
    First assert that a new export exists (e.g. `expect(typeof imageText).toBe('function')`) so a missing export fails the assertion before the test calls it.
-5. **Green commit:** code and documentation only, no test edits. If a fixture
-   must change, that change belongs in the red commit.
-6. **Checks:** `npm run check` (typecheck, build, tests with 100% coverage,
-   guards) on Node 22 and npm 10.9. Browser tests (`npm run test:e2e`) run in
+5. **Green commit:** for MONEY, code and documentation only, no test edits. If a
+   fixture must change, that change belongs in the red commit. For NORMAL, code
+   and tests can share commits. LIGHT needs no new tests.
+6. **Checks:** `npm run check` (typecheck, build, tests with
+   coverage, guards) on Node 22 and npm 10.9. Browser tests (`npm run test:e2e`) run in
    CI or on a machine with Chromium. Report anything you could not run.
 7. **Review.** The author self-reviews the complete branch diff against the
    intended base before every pull request, including docs-only PRs. Verify the
-   acceptance criteria, failure paths, test evidence and commit order. Apply
-   the same red and green cycle to each behavior fix found in review. Recheck
+   acceptance criteria, failure paths and test evidence, and for MONEY the commit
+   order. For MONEY apply the red and green cycle to each fix found in review. Recheck
    the final diff and record the result and outstanding checks in the PR or
    issue handoff. Then obtain **independent review**, matched to risk (section 4).
    Independent findings are ranked
    High, Medium or Low, each with a file and line and a one-line fix.
-8. **Fix round:** another red and green pair for the findings. For a safety
+8. **Fix round:** one per pull request. A second only for a blocker or a High
+   finding; other findings go to the backlog. For a safety
    gate, prove the test is real: remove the gate, see a test fail, restore it.
 9. **Lead verification:** commit order, no test edits in green commits, no
    dashes or names, decision numbers unique, the branch diff matches the
@@ -103,11 +106,13 @@ https://github.com/orgs/Polkadex-Substrate/projects/50
 
 ## 4. Review matched to risk
 
-| Change | Review |
+| Level (AGENTS.md) | Review |
 |---|---|
-| Amounts, signing, transaction tracking, the signed status file and kill switch, release and deploy scripts, anything that moves funds | Independent Checker, full review, mutation check of every gate; a second review before a production deploy |
-| Screens and copy | UX reviewer against the design spec and screenshots, then a Checker for tests |
-| Documentation only | Lead review |
+| MONEY | A separate full review by a senior reviewer, with a mutation check of every gate; a second review before a production deploy |
+| NORMAL | One review by someone who did not write the code |
+| LIGHT | None beyond the author's check at desktop and phone width. New screens still get a UX review against the design spec |
+
+The reviewer can raise the level.
 
 A pull request from a maintainer gets the same review as any other.
 
