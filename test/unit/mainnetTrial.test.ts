@@ -109,6 +109,9 @@ describe('the settings', () => {
     for (const w of t!.wallets) expect(checkSs58(w, hash).ok, w).toBe(true);
     expect(validateConfig(MAINNET)).toEqual([]);
   });
+  test('the shipped list is exactly the wallets the CEO approved', () => {
+    expect(MAINNET.trial?.wallets).toEqual(['esoGuiQRmZqcKq4d1xyZZtbs9cBsdtTYmv1Fq7RZKtpbdJtrf']);
+  });
   test('a listed address must be a Polkadex address, once', () => {
     expect(at(trial([ALICE, BOB]))).toEqual([]);
     for (const bad of ['', `${ALICE} `, '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY', ALICE.slice(0, 30)]) expect(at(trial([bad]))).toEqual(['trial.wallets[0] is not a Polkadex address']);
