@@ -165,7 +165,7 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(bash('build.sh', [], {}).out).toMatch(/FAIL build: set NETWORK=polkadex-testnet or NETWORK=polkadex/);
     const main = bash('build.sh', [], { NETWORK: 'polkadex' });
     expect(main.code).toBe(1);
-    expect(main.out).toMatch(/mainnet value minSpecVersion is null/);
+    expect(main.out).toMatch(/mainnet value assets\.USDT is null/);
     expect(main.out).not.toMatch(/genesisHash/);
     expect(main.out).toMatch(/FAIL build: the polkadex configuration is not releasable/);
   });

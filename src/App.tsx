@@ -16,6 +16,7 @@ import { BrandMark, CloseIcon, EmptyIcon } from './ui/icons.tsx';
 import { browserFactories, type AppServiceFactories } from './ui/factories.ts';
 import { connectionCopy } from './ui/connectionCopy.ts';
 import { pageTitle } from './ui/shareLinks.ts';
+import { amountText } from './features/swap/format.ts';
 
 export interface AppProps {
   net: Readonly<PolkadexNetworkConfig>;
@@ -83,6 +84,8 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
       )}
       {/* No close button: the preview must never look open for trading. */}
       {lookOnly && <div className="strip strip-testnet" role="note"><span className="strip-text">{t('shell.mainnetPreview')}</span></div>}
+      {/* The same for a limited test (DECISIONS 310): everyone sees who may trade and how much. */}
+      {!lookOnly && net.trial && <div className="strip strip-testnet" role="note"><span className="strip-text">{t('trial.banner', { cap: amountText(net, net.trial.maxSwapUsdt, 'USDT', 'down') })}</span></div>}
       {pathGateway && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.pathGateway')}</span></div>}
       <header className="topbar" ref={topbar}>
         <div className="topbar-inner">

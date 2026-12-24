@@ -116,7 +116,7 @@ All of these are scheduled in [ROADMAP.md](ROADMAP.md).
 ### 2.4 Mainnet gates
 
 The mainnet config is deliberately null (`MAINNET` in
-`src/config/networks.ts`: genesis, spec, USDT asset, pool, status keys,
+`src/config/networks.ts`: USDT asset, pool, status keys, price source or cap,
 bridge). Null means off: `validateNetwork` refuses to run new operations,
 `scripts/guards/mainnet-nulls.sh` refuses a mainnet release, and
 `MAINNET_FLAGS` turns swap and pool off. Before any of that can change:

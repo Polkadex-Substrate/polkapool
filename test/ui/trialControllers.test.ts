@@ -69,6 +69,15 @@ describe('swap', () => {
     await flush(); expect(s.issue()).toBe('trialCap');
     s.ctl.setText('10'); s.timers.runAll(); await flush(); expect(s.issue()).toBeNull();
   });
+  test('the single-source cap holds between blocks in the same way', async () => {
+    const s = deps(null as never), ctl = new SwapController({ ...s.d, net: { ...s.net, trial: null, limits: { ...s.net.limits, singleSourceSwapCapUsdt: 1_000_000n } } });
+    stop = () => ctl.stop();
+    ctl.start(); s.f.emitHead(10); await flush(); ctl.setAccount({ address: ALICE, signer: {} }); await flush();
+    ctl.setText('10'); s.timers.runAll(); await flush();
+    const issue = () => ctl.getSnapshot().preflight.issues[0]?.code;
+    expect(issue()).toBe('singleSourceCap'); s.f.emitHead(11);
+    expect(issue()).toBe('singleSourceCap'); expect(ctl.getSnapshot().reviewWait).toBeNull();
+  });
   test('taken off the list while the review is open: nothing is sent', async () => {
     const s = await swap(listed(), '10'); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
     s.net.trial = { ...listed(), wallets: [] };
