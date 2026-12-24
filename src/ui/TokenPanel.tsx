@@ -85,12 +85,14 @@ export function TokenPanel(p: {
   const tagId = `${p.id}-tag`, balanceId = `${p.id}-balance`;
   const describedBy = [p.hintId, p.tag ? tagId : null, p.balance === null ? null : balanceId, p.issueId].filter(Boolean).join(' ');
   const picker = p.picker;
+  const names = [t('swap.token.pdex'), t(p.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')];
+  const [name, other] = p.asset === 'PDEX' ? names : names.reverse();
   const chip = picker ? <LocalToken asset={p.asset} net={p.net} picker={picker} /> : (
     <span className="token-chip" aria-hidden="true">
       <TokenIcon asset={p.asset} size={32} />
       <span className="token-identity">
         <span>{symbol}</span>
-        <span className="token-name">{t(p.asset === 'PDEX' ? 'swap.token.pdex' : p.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')}</span>
+        <span className="token-name" data-other={other}>{name}</span>
       </span>
     </span>
   );

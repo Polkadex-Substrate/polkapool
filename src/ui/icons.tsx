@@ -24,9 +24,10 @@ export function BrandMark({ className }: P) {
 /** Original files from the Polkadex media kit (Icon/Dark Background/logo.svg)
  * https://polkadex.ee/mediaKit/PolkadexLogo.zip and https://tether.to/images/logoCircle.svg.
  * The issuer's path and colors are unchanged. Its fills use presentation attributes for CSP.
- * The adjacent symbol and network identify the asset, including test tokens. */
+ * The adjacent symbol and network identify the asset, including test tokens. The PDEX file has no
+ * background, so CSS puts it on a disc of the same size as Tether's. */
 export function TokenIcon({ asset, size = 28, className }: P & { asset: SwapAsset; size?: number }) {
-  return <img className={className} src={asset === 'PDEX' ? pdex : usdt} width={size} height={size} alt="" aria-hidden="true" />;
+  return <img className={[asset === 'PDEX' && 'token-pdex', className].filter(Boolean).join(' ') || undefined} src={asset === 'PDEX' ? pdex : usdt} width={size} height={size} alt="" aria-hidden="true" />;
 }
 
 /** A small mark derived from the address, so a different account looks different at a glance. */
