@@ -31,6 +31,7 @@ import { integrityVerdict, quoteDeviationBps, type IntegrityVerdict } from '../.
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { legInBlock, supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
+import { trialRefusal } from '../../core/trial.ts';
 import {
   poolPresign, poolResult, shareAfterBps, type LiquidityPlan, type PoolSide, type PoolState,
 } from '../../core/pool/plan.ts';
@@ -673,6 +674,7 @@ export class PoolController {
         beforeWallet: () => {
           if (this.stopped) refusal = APPROVAL_INVALID;
           else if (this.account?.address !== account.address || this.account.source !== account.source) refusal = APPROVAL_ACCOUNT;
+          else if (p.kind === 'add' && trialRefusal(this.d.net.trial, account.address, null)) refusal = APPROVAL_INVALID;
           else if (p.kind === 'add' && !this.d.statusAllowsAdd()) refusal = statusRefusal(this.d.hasRecentStatus);
           if (refusal) throw new Error('Cancelled before wallet approval');
         },
@@ -789,6 +791,7 @@ export class PoolController {
       feeBufferBps: net.limits.feeBufferBps,
       pair: this.pair(),
       maxConsumers: this.d.session.maxConsumers(),
+      trial: net.trial,
     };
     const amount: ParseResult = parseAmount(f.text, this.decimals(f.side));
     const add = preflightAdd({ ...base, held: read?.held ?? null, statusAllows: this.d.statusAllowsAdd(), side: f.side, amount, typedDecimals: this.decimals(f.side) });

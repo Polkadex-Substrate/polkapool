@@ -8,7 +8,7 @@
 // Deposit order: settings, approvals on this address, connection, pool
 // capability, status file, pool present and not empty, price protection, the
 // amount, the pool read, the deposit size (more than 100 pool shares), wallet
-// and recipient, fresh read, price integrity, balances, fee, the network fee,
+// (listed, while a limited test runs: DECISIONS 309) and recipient, fresh read, price integrity, balances, fee, the network fee,
 // the consumer limit (first deposit only), PDEX (the wallet keeps 1 PDEX: the
 // pallet moves both tokens with Preservation::Preserve), USDT (keeps its minimum).
 //
@@ -26,6 +26,7 @@ import { maxBig, minBig } from '../amounts/rounding.ts';
 import type { AssetKindJson } from '../encoding/assetKind.ts';
 import type { IntegrityVerdict } from '../quotes/integrity.ts';
 import type { Connection, IssueVar } from '../swap/preflight.ts';
+import { trialRefusal, type Trial } from '../trial.ts';
 import {
   maxRemove, planAdd, planRemove, removeOverflows, sharesForPercent, smallestAdd, smallestRemove,
   type AddPlan, type PoolSide, type PoolState, type RemovePlan,
@@ -37,7 +38,8 @@ export type PoolCode =
   | 'empty' | 'grammar' | 'tooManyDecimals' | 'zero' | 'tooLarge' | 'reading' | 'tooSmall'
   | 'connect' | 'badRecipient' | 'updating' | 'mismatch' | 'deviationRefuse' | 'referenceStale'
   | 'balances' | 'feeEstimating' | 'feeFailed' | 'feeShort' | 'frozen' | 'notEnough'
-  | 'consumerLimit' | 'noShares' | 'moreThanHeld' | 'reserveLeft' | 'removeTooSmall' | 'belowAssetMinimum';
+  | 'consumerLimit' | 'noShares' | 'moreThanHeld' | 'reserveLeft' | 'removeTooSmall' | 'belowAssetMinimum'
+  | 'trialWallet';
 
 export interface PoolIssue {
   code: PoolCode;
@@ -79,6 +81,8 @@ export interface PoolContext {
   pair: [AssetKindJson, AssetKindJson];
   /** The runtime's per-account consumer limit (frame_system MaxConsumers). */
   maxConsumers: number;
+  /** The limited mainnet test (DECISIONS 309); null when none runs. Deposits only: withdrawing never asks. */
+  trial: Trial | null;
 }
 
 export interface AddContext extends PoolContext {
@@ -200,6 +204,7 @@ export function preflightAdd(c: AddContext): AddPreflight {
   plan = built.plan;
 
   if (!c.account) return result(priceIssue(c) ?? idle('connect', 'pool.connectFirst'));
+  if (trialRefusal(c.trial, c.account, null)) return result(block('trialWallet', 'trial.wallet', null));
   if (!c.recipientValid) return result(block('badRecipient', 'preflight.badRecipient', null));
   const r = readiness(c);
   if (r) return result(r);

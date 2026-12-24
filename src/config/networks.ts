@@ -12,6 +12,7 @@
 
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import type { NetworkId } from '../core/status/statusFile.ts';
+import type { Trial } from '../core/trial.ts';
 import { DEFAULT_LIMITS, type Limits } from './limits.ts';
 import { MAINNET_FLAGS, TESTNET_FLAGS, type FeatureFlags } from './flags.ts';
 import { SEPOLIA, type BridgeConfig } from './bridge.ts';
@@ -94,6 +95,12 @@ export interface PolkadexNetworkConfig {
   /** Status and Help show these (FR-C2, FR-C4). Placeholders until the first published release. */
   release: Readonly<ReleaseLinks>;
   limits: Limits;
+  /**
+   * The limited mainnet test (DECISIONS 309): only these wallets may swap or
+   * add to the pool, up to the limit. An empty list means nobody. null opens
+   * the network to every wallet, which is a launch decision of the CEO.
+   */
+  trial: Readonly<Trial> | null;
   features: FeatureFlags;
 }
 
@@ -145,6 +152,7 @@ export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   siteUrl: 'https://swap-testnet.polkadex.ee/',
   release: Object.freeze({ notesUrl: null, publishUrl: null }),
   limits: DEFAULT_LIMITS,
+  trial: null,
   features: TESTNET_FLAGS,
 });
 
@@ -177,6 +185,7 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   siteUrl: 'https://swap.polkadex.ee/',
   release: Object.freeze({ notesUrl: null, publishUrl: null }),
   limits: DEFAULT_LIMITS,
+  trial: Object.freeze({ wallets: Object.freeze([]), maxSwapUsdt: 10_000_000n }), // 10 USDT a swap (CEO, 2026-12-23)
   features: MAINNET_FLAGS,
 });
 
