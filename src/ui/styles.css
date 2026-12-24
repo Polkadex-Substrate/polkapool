@@ -149,9 +149,10 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 .brand {
   justify-self: start; display: inline-flex; align-items: center; gap: 10px;
-  text-decoration: none; color: var(--text); font-weight: 700; font-size: 18px; letter-spacing: -0.01em;
+  text-decoration: none; color: var(--text); font-weight: 700; font-size: 19px; letter-spacing: -0.01em;
   border-radius: var(--radius-sm);
 }
+.brand-first { color: var(--accent); }
 .brand-mark { flex: none; }
 .mark-ring { stroke: var(--text); }
 .mark-token { fill: var(--success-figure); }
