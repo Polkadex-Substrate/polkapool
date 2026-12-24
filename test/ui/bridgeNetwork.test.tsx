@@ -81,7 +81,9 @@ test('no contract of the configured network can receive a move, the USDT token i
 });
 
 test.each([
-  ['another network', { chainId: 5 }], ['a token of another bridge contract', { USDT: { ...walletTokens.USDT, bridgeContract: at('e') } }], ['no address', { USDT: { ...walletTokens.USDT, address: '0x' } }],
+  ['another network', { chainId: 5 }], ['a missing token', { PDEX: undefined }], ['a symbol that is not text', { USDT: { ...walletTokens.USDT, symbol: 7 } }],
+  ['a PDEX that is not its bridge contract', { PDEX: { ...walletTokens.PDEX, address: at('e') } }], ['one address for both tokens', { USDT: { ...walletTokens.USDT, address: at('A') } }],
+  ['the bridge host as a token', { USDT: { ...walletTokens.USDT, address: at('D') } }], ['a token of another bridge contract', { USDT: { ...walletTokens.USDT, bridgeContract: at('e') } }], ['no address', { USDT: { ...walletTokens.USDT, address: '0x' } }],
   ['a zero address', { PDEX: { ...walletTokens.PDEX, address: at('0') } }], ['no symbol', { USDT: { ...walletTokens.USDT, symbol: ' ' } }], ['a symbol a wallet refuses', { USDT: { ...walletTokens.USDT, symbol: 'TWELVE-CHARS' } }],
   ['decimals out of range', { PDEX: { ...walletTokens.PDEX, decimals: 31 } }], ['decimals that are not whole', { PDEX: { ...walletTokens.PDEX, decimals: 6.5 } }],
 ] as const)('wallet tokens with %s are refused in the config', (_name, patch) => {
@@ -92,4 +94,24 @@ test.each([
 
 test('a mainnet bridge is still refused: its addresses and a review come first', () => {
   expect(validateConfig({ ...MAINNET, trial: null, bridge: ETHEREUM } as unknown as PolkadexNetworkConfig)).toEqual(['only Sepolia testnet routes are configured']);
+});
+
+test('the same address in other letter case is the same bridge contract', () => {
+  const mixed = { ...ETHEREUM, tokens: { PDEX: at('A'), USDT: at('B') } };
+  expect(validateConfig({ ...TESTNET, bridge: mixed } as PolkadexNetworkConfig).filter((p) => p.startsWith('bridge.'))).toEqual([]);
+  expect(bridgeConfig.walletToken(mixed, 'USDT')).toBe(walletTokens.USDT);
+});
+
+test('Help leaves out the import answer when the wallet tokens belong to another route', () => {
+  const net = { ...MAINNET, ...NET, label: 'Polkadex', bridge: { ...ETHEREUM, tokens: { ...tokens, USDT: at('e') } } } as unknown as PolkadexNetworkConfig;
+  render(<HelpPage net={net} />);
+  expect(screen.queryByText('I moved tokens to Ethereum but my wallet does not show them')).toBeNull();
+});
+
+test('a wallet known to be on another network is not asked at all', async () => {
+  const f = setup(); await f.c.connect(f.provider);
+  f.provider.request.mockClear(); (f.events.get('chainChanged') as unknown as (id: string) => void)('0x5');
+  expect(f.c.getSnapshot().evmWrongChain).toBe(true);
+  await f.c.watchToken('USDT');
+  expect(f.provider.request).not.toHaveBeenCalled(); f.c.stop();
 });
