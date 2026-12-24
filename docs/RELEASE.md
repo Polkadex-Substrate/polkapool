@@ -730,18 +730,20 @@ the full five-day count is met. Development can continue while evidence accrues.
 The workflow `daily-mainnet-check` runs at 07:47 UTC each day, and by hand from
 Actions on `main`. It holds no secret and changes nothing.
 
-- **Before the first `vX.Y.Z-mainnet` tag** it reports SKIP: the address shows
-  the look-only preview.
-- **After it**, the live commit must carry a signed release tag
-  (`check-tag.sh mainnet`), be on main and match a fresh build file by file, with
+- **Before the first `vX.Y.Z-mainnet` tag** it reports SKIP, as long as the
+  address shows the look-only preview. A release without any tag is a failure.
+- **After it**, the live commit must be the newest tag, and that tag signed
+  (`check-tag.sh mainnet`). After a planned rollback it fails until a newer
+  release is live. The commit must also be on main and match a fresh build file by file, with
   a valid signed status file (`verify-live.sh mainnet --daily`). Then
   `mainnet-smoke.mjs` compares the settings of that release with the chain.
 - **A failure** is written on
   [#496](https://github.com/Polkadex-Substrate/polkapool/issues/496). A good day
-  writes nothing. If the app itself is wrong, halt first (section 7b).
+  writes nothing, except one PASS each Monday. No note on a Monday means the
+  check has stopped. If the app itself is wrong, halt first (section 7b).
 
 A change to the app between two daily runs is not seen until the next run.
-To run the same reads on your Mac: `git fetch main --tags`, then
+To run the same reads on your Mac, in a checkout of main: `git fetch main --tags`, then
 `node scripts/ci/daily-mainnet-check.mjs`.
 
 ## 6a. Tag the release

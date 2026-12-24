@@ -7,8 +7,10 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 const transient = /curl (?:exit |\()(?:5|6|7|18|28|35|52|55|56|92)\b|\bHTTP (?:408|429|5\d\d)\b|returned error: (?:408|429|5\d\d)|timed? ?out|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|does not resolve|could not connect to|connection closed|websocket (?:error|closed)|move\.rpc|unreachable|\bUNREADABLE\b/i;
 
-/** @param {{ name: string, network: string, site: string }} live */
-export function dailyCheck({ name, network, site }) {
+const FIRST_FAILURE = /^(FAIL\b|FAILED:|readiness check failed:|problem:|ERROR:|curl:|npm error)/i;
+
+/** @param {{ name: string, network: string, site: string, failures?: RegExp }} live `failures`: how a tool's first failing line starts */
+export function dailyCheck({ name, network, site, failures = FIRST_FAILURE }) {
   const report = { commit: 'unknown', result: 'FAIL', retried: 'no', failure: '' };
 
   function run(command, args, cwd = process.cwd()) {
@@ -18,7 +20,7 @@ export function dailyCheck({ name, network, site }) {
     });
     if (r.status === 0) return r.stdout;
     const lines = (r.stdout + '\n' + r.stderr).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    const first = lines.find(line => /^(FAIL\b|FAILED\b|NOT SET\b|readiness check failed:|problem:|ERROR:|curl:|npm error)/i.test(line));
+    const first = lines.find(line => failures.test(line));
     throw new Error(first ?? r.error?.message ?? lines.at(-1) ?? command + ' failed');
   }
 
@@ -43,7 +45,7 @@ export function dailyCheck({ name, network, site }) {
     return version.commit;
   }
 
-  /** Runs `check` in a clean checkout of the live commit, then reads the live commit again. */
+  /** Runs `check` in a clean checkout of the live commit, with that directory and the full commit. */
   async function inLiveRelease(check) {
     report.commit = await liveCommit();
     // Never execute an arbitrary revision supplied by a server. Resolve the
@@ -56,7 +58,7 @@ export function dailyCheck({ name, network, site }) {
     try {
       run('git', ['worktree', 'add', '--detach', release, matches[0]]);
       try {
-        await check(release);
+        await check(release, matches[0]);
       } finally {
         run('git', ['worktree', 'remove', '--force', release]);
       }
@@ -77,7 +79,7 @@ export function dailyCheck({ name, network, site }) {
       // One bounded line. Remote responses must not turn into links, mentions,
       // additional GitHub outputs or commands in the issue-writing job.
       report.failure = error.message.split(/[\r\n]/, 1)[0].replace(/(?:https?|wss?):\/\/\S+/gi, '[endpoint]')
-        .replace(/[\x00-\x1f\x7f@<>~\x60]/g, ' ').slice(0, 240);
+        .replace(/\bwww\./gi, ' ').replace(/[\x00-\x1f\x7f@#<>~\x60]/g, ' ').slice(0, 240);
       process.exitCode = 1;
     }
     const output = Object.entries(report).map(([key, value]) => key + '=' + value).join('\n') + '\n';

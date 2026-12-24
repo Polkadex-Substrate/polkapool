@@ -341,4 +341,4 @@ The decisions in force, in short form. Numbers never change. The full text with 
 311. **On mainnet one person can halt and reopen using pre-signed files.**
 312. **Launch fees are PDEX only, no free PDEX; warn before USDT arrives alone.**
 313. **Testing and review follow risk: MONEY, NORMAL or LIGHT.**
-314. **The live mainnet app is checked once a day from the first signed mainnet tag; only failures are reported, on issue 496.**
+314. **The live mainnet app is checked once a day from the first signed mainnet tag; failures and one weekly PASS go to issue 496.**

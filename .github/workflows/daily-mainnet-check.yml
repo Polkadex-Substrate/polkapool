@@ -46,7 +46,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Write a failure on the mainnet watch issue
+      - name: Write a failure, or the weekly PASS, on the mainnet watch issue
         env:
           GH_TOKEN: ${{ github.token }}
           CHECK_STATE: ${{ needs.check.result }}
@@ -54,5 +54,10 @@ jobs:
           RESULT: ${{ needs.check.outputs.result }}
           FAILURE: ${{ needs.check.outputs.failure }}
         run: |
-          if [ "$CHECK_STATE" = success ] && { [ "$RESULT" = PASS ] || [ "$RESULT" = SKIP ]; }; then exit 0; fi
-          gh issue comment 496 --repo "$GITHUB_REPOSITORY" --body "$(date -u +%F) UTC | live commit ${COMMIT:-unknown} | FAIL - ${FAILURE:-Check did not complete.} | https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          verdict="FAIL - ${FAILURE:-Check did not complete.}"
+          if [ "$CHECK_STATE" = success ] && { [ "$RESULT" = PASS ] || [ "$RESULT" = SKIP ]; }; then
+            # One PASS a week, on Monday, so that silence means the check has stopped.
+            if [ "$RESULT" = SKIP ] || [ "$(date -u +%u)" != 1 ]; then exit 0; fi
+            verdict="PASS (weekly note)"
+          fi
+          gh issue comment 496 --repo "$GITHUB_REPOSITORY" --body "$(date -u +%F) UTC | live commit ${COMMIT:-unknown} | $verdict | https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
