@@ -265,6 +265,7 @@ export const COPY = Object.freeze({
   'move.amountInvalid': 'Use digits and at most one point. Stay above zero. Check the token limit on decimal places.',
   'move.precision': 'This exact amount will not work on the other network. Try fewer digits after the point.',
   'move.balance': 'You need enough for the amount you send. Allow for the move fee, the fee to deliver the funds and the network fee. Keep the wallet minimum too.',
+  'move.needsPdex': 'This wallet needs PDEX to use the {asset}. Add at least {need} to it. Each swap or move has a small fee, paid in PDEX, and {walletMin} must stay in the wallet.',
   'move.receivingBalance': 'The Polkadex wallet cannot accept this amount. Check its token status. For a new wallet, check how much PDEX you need.',
   'move.changed': 'The route or fee changed. Check the updated review before approving.',
   'move.invalid': 'Check the address you send to or the reference for this step.',

@@ -63,3 +63,17 @@ export function arrivalSpend(
   const spend = (received < spendable ? received : spendable) - reserve;
   return spend > 0n ? spend : 0n;
 }
+
+/** PDEX to have for fees on top of the wallet minimum: about five swaps (0.0194 PDEX each on testnet). */
+const FEE_RESERVE_PDEX = 100_000_000_000n;
+
+/**
+ * The PDEX a wallet must still get before it can swap or move what arrives, or
+ * null when it has enough. Fees are paid in PDEX only (DECISIONS 312), and the
+ * wallet minimum always stays.
+ */
+export function pdexLacking(native: NativeBalance, minBalance: bigint): bigint | null {
+  const kept = native.frozen - native.reserved > minBalance ? native.frozen - native.reserved : minBalance;
+  const need = kept + FEE_RESERVE_PDEX - native.free;
+  return need > 0n ? need : null;
+}

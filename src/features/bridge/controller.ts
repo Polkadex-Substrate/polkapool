@@ -5,7 +5,7 @@ import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
 import { spendableAsset, spendableNative } from '../../core/amounts/balances.ts';
-import { bridgeBudget, convertAmount, roundDownForDestination, smallestMove } from '../../core/bridge/amount.ts';
+import { bridgeBudget, convertAmount, pdexLacking, roundDownForDestination, smallestMove } from '../../core/bridge/amount.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { capVerdict } from '../../core/bridge/caps.ts';
 import { percentText, symbolOf } from '../swap/format.ts';
@@ -45,6 +45,8 @@ export interface MoveReview {
   blockList: 'clear' | 'notChecked';
   /** Remaining shared capacity in destination units at review time only. */
   dailyLeft?: bigint;
+  /** PDEX the receiving wallet still needs before it can use the USDT that arrives (DECISIONS 312); null when it has enough. */
+  pdexLacking?: bigint | null;
   /** The app's advisory cap for this direction and token (FR-B8), Polkadex base units; null = none. */
   cap: bigint | null;
   /** The delivery window that goes into the call; after it the transfer expires. */
@@ -913,12 +915,13 @@ export class MoveController {
     if (sell) return this.prepareSell(form, route, account!, recipient, typed, pin?.sell ? pin : undefined);
     const { parsed, amount, received, cap } = this.directAmounts(form, route);
     let blockList: MoveReview['blockList'];
-    let outToken: string | undefined;
+    let outToken: string | undefined, lacking: bigint | null = null;
     let evm: EvmQuote | null = null, plan: MovePlan | null = null, tokenFee: bigint, networkFee: bigint, deliveryFee: bigint, callHex: string;
     if (form.direction === 'in') {
       const receiving = await d.session.balances(recipient);
       if ((form.asset === 'PDEX' && receiving.native.free + received < d.net.assets.PDEX.minBalance)
         || (form.asset === 'USDT' && ['Frozen', 'Blocked'].includes(receiving.usdt.status))) throw new Error('move.receivingBalance');
+      if (form.asset === 'USDT') lacking = pdexLacking(receiving.native, d.net.assets.PDEX.minBalance);
       const decoded = checkSs58(recipient, d.hash);
       if (!decoded.ok) throw new Error('move.invalid');
       const to = `0x${Array.from(decoded.publicKey, (b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -947,7 +950,7 @@ export class MoveController {
         || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
     }
     return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(), token: evm ? evm.token : outToken!,
-      timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap, pasted: typed };
+      timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap, pasted: typed, pdexLacking: lacking };
   }
   /**
    * The one-approval sell (FR-R4): a fresh exact-in quote at the swap screen's
