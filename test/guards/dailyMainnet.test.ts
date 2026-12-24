@@ -18,9 +18,10 @@ function run(extra: Record<string, string> = {}) {
   dirs.push(dir);
   const fake = (name: string, body: string) => writeFileSync(join(dir, name),
     '#!/bin/sh\necho "' + name + ' $*" >> "$LOG"\n' + body + '\n', { mode: 0o755 });
-  fake('curl', 'if [ -f "$TMPDIR/read" ] && [ -n "$NEXT_VERSION" ]; then echo "$NEXT_VERSION"; else echo "$VERSION"; fi\ntouch "$TMPDIR/read"');
+  fake('curl', 'case "$*" in *--head*) printf "%s\\n" "$HEADERS"; exit 0 ;; esac\nif [ -f "$TMPDIR/read" ] && [ -n "$NEXT_VERSION" ]; then echo "$NEXT_VERSION"; else echo "$VERSION"; fi\ntouch "$TMPDIR/read"');
   fake('git', `case "$1 $2" in
     "tag -l") printf '%s\\n' "$TAGS" ;;
+    "rev-list -n") if [ "$4" = v1.0.0-mainnet ]; then echo "${full}"; else echo 1111111111111111111111111111111111111111; fi ;;
     "rev-list --first-parent") echo "${full}" ;;
     "worktree add") mkdir -p "$4" ;;
     "worktree remove") rmdir "$4" ;;
@@ -39,17 +40,32 @@ function run(extra: Record<string, string> = {}) {
   fake('node', 'if [ -n "$CHAIN_FAIL" ]; then echo "$CHAIN_FAIL"; exit 1; fi');
   const output = join(dir, 'output'), log = join(dir, 'log');
   const r = spawnSync(process.execPath, ['scripts/ci/daily-mainnet-check.mjs'], {
-    encoding: 'utf8', env: { PATH: dir + ':/usr/bin:/bin', LOG: log, TMPDIR: dir, GITHUB_OUTPUT: output, VERSION: version, TAGS: 'v1.0.0-mainnet', ...extra },
+    encoding: 'utf8', env: { PATH: dir + ':/usr/bin:/bin', LOG: log, TMPDIR: dir, GITHUB_OUTPUT: output, VERSION: version, TAGS: 'v1.0.0-mainnet', HEADERS: 'HTTP/2 200', ...extra },
   });
   const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
   return { code: r.status, out: read(output), calls: read(log), log: r.stdout + r.stderr };
 }
 
+test('without a release tag, anything but the look-only preview on the mainnet address fails', () => {
+  // The preview tells search engines to skip it; a release never does (test/unit/mainnetPreview.test.ts).
+  for (const HEADERS of ['HTTP/2 200', 'HTTP/2 200\nx-robots-tag: all']) {
+    const r = run({ TAGS: '', HEADERS });
+    expect(r.out).toContain('result=FAIL'); expect(r.out).toContain('failure=Mainnet serves a release, but no v*-mainnet tag exists');
+    expect(r.code).toBe(1);
+  }
+});
+
+test('an older release than the newest tag fails, so a silent rollback is seen', () => {
+  const r = run({ TAGS: 'v1.1.0-mainnet\nv1.0.0-mainnet' });
+  expect(r.out).toContain('failure=The live release is not the newest tag, v1.1.0-mainnet'); expect(r.code).toBe(1);
+  expect(r.calls).toContain('git tag -l --sort=-v:refname v*-mainnet');
+});
+
 test('before the first mainnet release there is nothing to check, and it says so', () => {
-  const r = run({ TAGS: '' });
+  const r = run({ TAGS: '', HEADERS: 'HTTP/2 200\nX-Robots-Tag: noindex' });
   expect(r.out).toContain('result=SKIP');
   expect(r.code, r.log).toBe(0);
-  expect(r.calls).not.toMatch(/curl|worktree|npm|verify-live/);
+  expect(r.calls).not.toMatch(/worktree|npm|verify-live/);
 });
 
 test('it checks the signed tag, builds the live commit for mainnet, compares the site and reads the settings against the chain', () => {
@@ -97,15 +113,21 @@ test('the workflow runs daily and by hand on main, holds no secret, and only its
 });
 
 test.each([
-  ['success', 'PASS', '', null], ['success', 'SKIP', '', null],
+  ['success', 'PASS', '', null], ['success', 'SKIP', '', null], ['success', 'SKIP', '', null, '1'], ['success', 'PASS', '', 'PASS', '1'],
   ['failure', 'FAIL', 'FAIL verify-live: index.html differs', 'FAIL verify-live: index.html differs'], ['failure', '', '', 'Check did not complete'], ['cancelled', '', '', 'Check did not complete'],
-])('a %s day with result %o is reported on #496 only when it failed', (state, result, failure, expected) => {
+])('a %s day with result %o is reported on #496 when it failed, and a good Monday once so that silence means a stopped check', (state, result, failure, expected, weekday = '3') => {
   const step = (workflow().split('\n  report:')[1] ?? '').split('run: |\n')[1] ?? '';
   expect(step).not.toBe('');
-  const r = spawnSync('bash', ['-c', 'gh() { printf "%s\\n" "$@"; }\n' + step.replace(/^ {10}/gm, '')], {
-    encoding: 'utf8', env: { PATH: '/usr/bin:/bin', GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '42', CHECK_STATE: state, RESULT: result, COMMIT: sha, FAILURE: failure },
+  const r = spawnSync('bash', ['-c', 'gh() { printf "%s\\n" "$@"; }\ndate() { case "$*" in *%u*) echo "$WEEKDAY" ;; *) echo 2027-01-04 ;; esac; }\n' + step.replace(/^ {10}/gm, '')], {
+    encoding: 'utf8', env: { PATH: '/usr/bin:/bin', GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '42', CHECK_STATE: state, RESULT: result, COMMIT: sha, FAILURE: failure, WEEKDAY: weekday },
   });
   expect(r.status, r.stderr).toBe(0);
   if (expected === null) { expect(r.stdout).toBe(''); return; }
   expect(r.stdout).toContain('issue\ncomment\n496'); expect(r.stdout).toContain(expected); expect(r.stdout).toContain('actions/runs/42');
+});
+
+test('a failure line cannot mention, link or refer to anything in the issue', () => {
+  const r = run({ SITE_FAIL: 'FAIL verify-live: see #157, www.example.org, https://example.org/x and @everyone' });
+  const failure = /^failure=(.*)$/m.exec(r.out)![1]!;
+  expect(failure).toContain('FAIL verify-live: see'); expect(failure).not.toMatch(/[@#]|www\.|https?:/);
 });
