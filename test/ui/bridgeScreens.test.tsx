@@ -323,6 +323,23 @@ test.each(['failed', 'notSent'] as const)('Move action alert after review: %s', 
   captureStage(reason);
 });
 
+// #108: fees are paid in PDEX only, so USDT alone cannot be swapped or moved. It is said before the USDT leaves Ethereum.
+test.each([
+  ['a new wallet', 0n, '1.1 PDEX'], ['a wallet at its minimum', 10n ** 12n, '0.1 PDEX'], ['a wallet with enough', 11n * 10n ** 11n, null],
+] as const)('move in warns when the receiving wallet has no PDEX for fees: %s', async (_name, free, need) => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  m.f.setBalances({ native: { free, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } });
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  const text = `This wallet needs PDEX to use the tUSDT. Add at least ${need} to it. Each swap or move has a small fee, paid in PDEX, and 1 PDEX must stay in the wallet.`;
+  if (need) expect(within(dialog).getByText(text).className).toBe('note note-warn');
+  else expect(dialog.textContent).not.toContain('This wallet needs PDEX');
+  // A warning, not a block: the PDEX can be added later.
+  expect((within(dialog).getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement).disabled).toBe(false);
+});
+
 test('move in requires an explicit review, waits for destination delivery, then prefills a separately reviewed swap', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
