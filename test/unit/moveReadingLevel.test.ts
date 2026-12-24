@@ -494,12 +494,13 @@ test.each([
 test.each([
   'move.sell.review', 'move.sell.reviewTitle', 'move.sell.youSell', 'move.sell.arrivesAtLeast',
   'move.sell.staysAbout', 'move.sell.protection', 'move.sell.confirm', 'move.tokenFee',
-  'move.roundedFrom', 'move.dailyRemaining', 'move.capNote',
+  'move.roundedFrom', 'move.dailyRemaining', 'move.capNote', 'move.needsPdex',
 ] as const)('sale and limit reviews stay at grade five or below: %s', key => {
   // Read the amounts and reset time from the simulated reviews aloud.
   const line = t(key, {
     chain: 'Ethereum', typed: 'one point zero zero zero zero zero zero one USDT',
     left: 'one point two USDT', cap: 'two thousand five hundred USDT',
+    asset: 'USDT', need: 'one point one PDEX', walletMin: 'one PDEX',
   }).replace('00:00 UTC', 'midnight U T C');
   expect(line).not.toMatch(/[{}0-9]/);
   expect(grade(line), line).toBeLessThanOrEqual(5);

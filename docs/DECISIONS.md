@@ -4377,3 +4377,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     sign the halt and reopen files in advance (docs/RELEASE.md 7b). Accepted
     risk: one person, or a thief with a status token and a reopen file, can
     reopen. A last halt, 9000, has no reopen file, so it always wins.
+312. **Fees in PDEX only at launch, no free PDEX, and a warning before USDT arrives alone (CEO, 24 Dec 2026).**
+    Network fees in USDT come after launch, once a set volume or number of
+    active wallets is reached (#108, #166). Until then a wallet that receives
+    USDT and has no PDEX cannot swap or move it. The review of a move into
+    Polkadex says so and names the PDEX to add: the 1 PDEX minimum plus 0.1
+    for fees. It warns and does not block, because the PDEX can come later.

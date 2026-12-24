@@ -10,7 +10,7 @@ import { useWalletMenu } from '../../ui/WalletMenu.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
 import { Listbox, focusListbox } from '../../ui/Listbox.tsx';
 import { toDecimalString } from '../../core/amounts/format.ts';
-import { percentText, shortAddress, symbolOf } from '../swap/format.ts';
+import { amountText, limitVars, percentText, shortAddress, symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
 import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from '../../wallets/eip6963.ts';
 import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
@@ -656,6 +656,7 @@ function MoveReviewSheet({ c, review: r, svc, close }: { c: MoveController; revi
         : incoming ? 'move.blockList.senderClear' : 'move.blockList.recipientClear')}</dd></div>
       <div><dt>{t('move.expiryLabel')}</dt><dd>{noDeadline ? t('move.expiryNone') : windowText(r.timeoutSeconds)}</dd></div>
     </dl>
+    {!!r.pdexLacking && <p className="note note-warn">{t('move.needsPdex', { asset: symbol, need: amountText(svc.net, r.pdexLacking, 'PDEX', 'up'), walletMin: limitVars(svc.net).walletMin })}</p>}
     {r.typed !== r.amount && <p className="note">{t('move.roundedFrom', { typed: fmt(r.typed) })}</p>}
     {r.dailyLeft !== undefined && <p className="note">{t('move.dailyRemaining', {
       left: `${toDecimalString(r.dailyLeft, r.route.evmDecimals)} ${symbol}`,
