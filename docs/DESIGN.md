@@ -56,7 +56,8 @@ The Polkapool mark is an open ring with one token inside (#479). The ring is
 white and the token is `--success-figure` green. On white, use a black ring and
 `--success` green, which keeps 3:1 contrast. The favicon and app icon put the
 mark on a dark tile. Never use a pink background, a gradient or a second
-coloured part. The green token is the one use of green that is not a state, so
+coloured part. In the name, "Polka" is `--accent` pink and "pool" is white, at
+19 px bold or larger so that pink stays readable. The green token is the one use of green that is not a state, so
 keep it away from status dots.
 
 The rules below cover the Polkadex logo.

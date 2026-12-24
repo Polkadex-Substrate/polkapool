@@ -89,9 +89,9 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
       {pathGateway && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.pathGateway')}</span></div>}
       <header className="topbar" ref={topbar}>
         <div className="topbar-inner">
-          <Link to="/" className="brand">
+          <Link to="/" className="brand" aria-label={t('app.name')}>
             <BrandMark className="brand-mark" />
-            <span className="brand-name">{t('app.name')}</span>
+            <span className="brand-name"><span className="brand-first">{t('app.name').slice(0, 5)}</span>{t('app.name').slice(5)}</span>
           </Link>
           <nav className="tabs" aria-label={t('nav.main')}>
             <NavLink to="/" end>{t('nav.swap')}</NavLink>
