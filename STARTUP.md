@@ -117,19 +117,22 @@ git switch -c fix/issue-number-short-description origin/main
 npm ci --ignore-scripts
 ```
 
-1. Write a failing acceptance or regression test. Run it and check the cause.
-   Commit the tests and fixtures alone. Record the red commit and output.
-2. Make the smallest implementation change. Rerun the tests, then commit the
-   implementation separately. Repeat for every finding. Preserve the red
-   commits. For documentation changes, validate links and instructions and
-   report that no runtime behavior changed.
+1. Set the level of the change: MONEY, NORMAL or LIGHT, as
+   [AGENTS.md](AGENTS.md#the-three-levels) defines them. The highest level
+   touched counts. If unsure, go one level up.
+2. For MONEY, write the failing test first, commit it alone, then make the
+   smallest change that passes in a separate commit, also for review findings.
+   For NORMAL, add tests for the main behaviour and the likely failures in the
+   same pull request. For LIGHT, check the links or look at the screen at
+   desktop and phone width; no new tests.
 3. Test normal use and failure paths. Include keyboard, small screens and
    enlarged text for UI. For transaction flows include cancellation, account
    changes, stale reads, uncertain outcomes and reload recovery. Use fixtures.
    Never sign or send real funds in tests. Keep visible copy in src/copy/en.ts.
 4. Run all applicable checks. Record exact counts and any environment failures.
-   Keep the four 100% coverage gates and all socket tests enabled. For a safety
-   check, remove it locally, observe the test fail, then restore it and rerun.
+   Keep the coverage gates and all socket tests enabled. For a safety check,
+   remove it locally, observe the test fail, then restore it and rerun. Run the
+   affected tests while working and the full suite once at the end.
 
 ```sh
 git diff --check origin/main...HEAD
@@ -142,13 +145,13 @@ npm run test:e2e
 ## 4. Review and merge
 
 - Review the full diff against the intended base and every acceptance criterion.
-  Check commit order, regressions, error paths, permissions, missing tests and
-  documentation. Fix findings test-first and repeat the review. Request the
+  Check regressions, error paths, permissions, missing tests and documentation,
+  and for MONEY the commit order. Fix findings in one round. Request the
   [risk-appropriate independent review](docs/cto/DEVELOPMENT-PROCESS.md#4-review-matched-to-risk).
   A self-review and a passing workflow are separate from independent review.
-- With authorization, push the branch and open a PR. Include issue links,
-  red and green results, coverage, self-review findings, remaining gaps and
-  the exact revision tested. Use `Closes #n` only if merge completes every
+- With authorization, push the branch and open a PR. Include the level
+  with a one-line reason, issue links, test results (red and green for MONEY),
+  self-review findings, remaining gaps and the exact revision tested. Use `Closes #n` only if merge completes every
   criterion. Use `Refs #n` for staged work, especially live verification.
 - Recheck open review threads and the latest head. Resolve conflicts locally,
   preserve both sets of changes, rerun checks and review again. Use the next

@@ -2,39 +2,97 @@
 
 Start with [the workstream startup guide](STARTUP.md) on each handoff.
 
-The user requires strict test-driven development.
+Testing and review match the risk of the change (CEO, 24 December 2026). This
+replaces strict test-driven development for every change. A branch that was
+already in review on that date finishes under the old rules.
 
-1. For every behavior change or bug fix, write the acceptance or regression
-   test first. Run it, verify it fails for the intended reason, and commit the
-   failing tests and their fixtures as a separate red commit. This applies
-   to fixes found during self-review, independent review or CI.
-2. Implement the smallest change that makes that test pass. Commit the
-   implementation and any accompanying documentation in a separate green
-   commit. Keep test edits in the red commit.
-3. Refactor only with the relevant tests green. Characterization tests for
-   existing behavior may pass immediately; do not describe those as a red phase.
-4. Run `npm run check` with Node 22. Keep the coverage gate at 100% for lines,
-   statements, branches and functions across all runtime TypeScript in `src/`.
-   Do not narrow coverage or add ignore hints to conceal missing tests.
-   The only exceptions are the two `v8 ignore if` branches named in
-   docs/DECISIONS.md 252 (the pallet's amount1_optimal check in
-   `addLiquidityAmounts` and `simulateAdd`), which are proved unreachable.
-5. Test async cancellation, account changes, uncertain submissions and reload
-   recovery when changing transaction flows. Tests must never send real funds.
-6. Report environment-blocked checks accurately. Keep socket integration
-   tests enabled in the normal check command even when a sandbox cannot run them.
-7. Use the [Polkapool project](https://github.com/orgs/Polkadex-Substrate/projects/50)
-   for priority, status, iteration and rank. Use its linked issues for sprint
-   evidence, dependencies, blockers and the next action. Check the saved
-   fields and keep unfinished acceptance work open. Preserve completed IDs.
+## The three levels
 
-8. Before every pull request, the author reviews the full diff against the
-   intended base and checks it against the issue's acceptance criteria.
-   Inspect changed behavior, relevant failure paths, tests, documentation
-   and commit order. Fix findings, rerun affected checks, and review the
-   final diff. In the PR or CEO hand-off, record the self-review result,
-   red and green evidence, coverage and any checks still outstanding.
-   The independent review required by the development process follows.
+| Level | What it covers | Tests | Review |
+|---|---|---|---|
+| **MONEY** | Anything that builds, signs, submits or interprets a transaction. Amounts, balances, fees, prices, limits. Keys, wallets, sessions, login. The bridge. Order handling. Data migrations. Release, deploy, CI and security checks. | Strict test-driven development: the failing test first, with failure and race cases. | A separate full review by a senior reviewer who did not write the code. |
+| **NORMAL** | Other features, data display, server reads, navigation, state. | In the same pull request, for the main behaviour and the likely failures, in any order. A bug fix has a test that fails without the fix. | One review by someone who did not write the code. |
+| **LIGHT** | Copy, styling, layout, docs, images. | No new tests. The existing checks pass, and the author looks at the screen at desktop and phone width. | None required beyond the author's own check of the diff. |
+
+- The highest level touched sets the level. If unsure, go one level up. Judge
+  by what the code does, not by its folder or size.
+- State the level and a one-line reason in every pull request. The reviewer can
+  raise it.
+- Keep all existing tests. Never delete, skip or weaken one to get a change
+  through.
+- One fix round per pull request. A second one only for a blocker or a High
+  finding. Other findings are fixed in that round or go to the backlog.
+- Run the affected tests while working and the full suite once at the end.
+- Test evidence goes in the pull request only.
+- One hand-off to an agent is one deliverable. Split anything large. Give a
+  short brief with exact file paths, and search long files instead of reading
+  them whole.
+
+## MONEY work
+
+1. Write the acceptance or regression test first. Run it, verify it fails for
+   the intended reason, and commit the failing tests and their fixtures as a
+   separate red commit. This applies to fixes found in review too.
+2. Implement the smallest change that makes it pass, in a separate green commit
+   with its documentation. Keep test edits in the red commit.
+3. Refactor only with the tests green. Characterization tests for existing
+   behavior may pass at once; do not call those a red phase.
+4. Test async cancellation, account changes, uncertain submissions and reload
+   recovery when a transaction flow changes.
+5. For a safety check, remove it locally, see a test fail, then restore it.
+
+Separate red and green commits are required for MONEY only.
+
+## Coverage
+
+`npm run check` enforces it (`vitest.config.ts`): **100%** of lines, statements,
+branches and functions for each MONEY path below, and at least **90%** of all
+measured code together. Everything stays measured. A new file that handles
+transactions, amounts or wallets joins the list in the same pull request, in
+both places; `test/guards/coverageLevels.test.ts` compares them.
+
+<!-- money-paths -->
+- `src/core/**`
+- `src/wallets/**`
+- `src/chain/**`
+- `src/bridge/**`
+- `src/config/**`
+- `worker/**`
+- `scripts/release/lib/**`
+- `scripts/spikes/lib/**`
+- `src/features/swap/**`
+- `src/features/pool/**`
+- `src/features/bridge/**`
+- `src/features/activity/ActivityPage.tsx`
+- `src/features/activity/recheck.ts`
+- `src/features/activity/store.ts`
+- `src/ui/AppServices.tsx`
+- `src/ui/ProtectionSettings.tsx`
+- `src/ui/WalletMenu.tsx`
+- `src/ui/factories.ts`
+- `src/main.tsx`
+<!-- /money-paths -->
+
+The release, guard and CI scripts outside this list, and the workflows, are
+MONEY work too. They run as child processes, so their tests cover them without
+a coverage number.
+
+No ignore hints. The only exceptions are the two `v8 ignore if` branches named
+in docs/DECISIONS.md 252 (the pallet's amount1_optimal check in
+`addLiquidityAmounts` and `simulateAdd`), which are proved unreachable. The
+`ignore-hints` guard refuses any other.
+
+## Every change
+
+- Run `npm run check` with Node 22. Tests must never send real funds.
+- Report environment-blocked checks accurately. Keep socket integration tests
+  enabled in the normal check command even when a sandbox cannot run them.
+- Use the [Polkapool project](https://github.com/orgs/Polkadex-Substrate/projects/50)
+  for priority, status, iteration and rank, and its linked issues for evidence,
+  dependencies, blockers and the next action. Check the saved fields and keep
+  unfinished acceptance work open. Preserve completed IDs.
+- Before every pull request, review the full diff against the intended base and
+  the issue's acceptance criteria. Fix what you find and check the final diff.
 
 See [the latest review](docs/TDD-REVIEW.md) and
 [testnet acceptance checks](docs/TESTING-BRIDGE.md).

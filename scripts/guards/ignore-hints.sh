@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guard: the coverage ignore hints are exactly the ones documented (AGENTS.md
 # and docs/DECISIONS.md 252 allow two `v8 ignore if` branches that are proved
-# unreachable). A third hint would pass the 100% coverage gate silently, so
+# unreachable). A third hint would pass the coverage gate silently, so
 # any hint under src/, worker/ or scripts/release/lib/ (the files coverage
 # measures) that is not one of the two below, by file and following line, fails.
 # So does a documented one that has gone: the docs say two, so they change
@@ -34,7 +34,7 @@ $ALLOWED
 EOF2
     fi
     if [ "$allowed" -eq 1 ]; then FOUND=$((FOUND + 1)); else
-      fail "$f:$n: an ignore hint that is not one of the $DOCUMENTED documented (AGENTS.md rule 4, DECISIONS 252); cover the branch with a test instead"
+      fail "$f:$n: an ignore hint that is not one of the $DOCUMENTED documented (AGENTS.md, Coverage; DECISIONS 252); cover the branch with a test instead"
     fi
   done
 done
