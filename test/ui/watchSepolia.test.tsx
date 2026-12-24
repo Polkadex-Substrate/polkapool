@@ -51,7 +51,7 @@ test.each([['USDT', 'tUSDT', 6], ['PDEX', 'PDEX', 18]] as const)('delivered %s o
 test('watch tUSDT at the ERC-20 address while the transfer still uses the pinned gateway', async () => {
   const f = await connected();
   expect(record().route.contract).toBe(usdtGateway);
-  await f.c.watchSepoliaToken('USDT');
+  await f.c.watchToken('USDT');
   expect(f.provider.request).toHaveBeenLastCalledWith({
     method: 'wallet_watchAsset',
     params: { type: 'ERC20', options: { address: sepoliaToken.USDT, symbol: 'tUSDT', decimals: 6 } },
@@ -133,11 +133,11 @@ test('Help explains manual import only where the Sepolia action exists', () => {
 
 test('a stale action cannot request a watch without a provider or after stop', async () => {
   const f = moveSetup();
-  await f.c.watchSepoliaToken('PDEX');
+  await f.c.watchToken('PDEX');
   await f.c.connect(f.provider);
   f.provider.request.mockClear();
   f.c.stop();
-  await f.c.watchSepoliaToken('USDT');
+  await f.c.watchToken('USDT');
   expect(f.provider.request).not.toHaveBeenCalled();
 });
 
@@ -148,7 +148,7 @@ test('a different configured contract cannot enable the Sepolia action', async (
   expect(button()).toBeNull();
   await f.c.connect(f.provider);
   f.provider.request.mockClear();
-  await f.c.watchSepoliaToken('USDT');
+  await f.c.watchToken('USDT');
   expect(f.provider.request).not.toHaveBeenCalled();
   f.c.stop();
 });
