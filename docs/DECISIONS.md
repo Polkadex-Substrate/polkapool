@@ -95,7 +95,7 @@ The decisions in force, in short form. Numbers never change. The full text with 
 83. **Sell as one approval is a batch_all of swap and send, behind a flag.**
 84. **Advisory move caps are set per direction and token in BridgeConfig.** (changed by 277)
 85. **Moves to Ethereum round down to the token's decimals, shown in review.**
-86. **Listed (block-listed) addresses refuse a move; an unreadable check too.**
+86. **For tokens marked for the check, a block-listed address or an unreadable check refuses a move; others show "Not checked".**
 87. **Buy and Sell routes exist; a typed recipient needs an ownership tick.**
 88. **Never used: the full text has no decision 88.**
 89. **Never used: the full text has no decision 89.**
@@ -115,7 +115,7 @@ The decisions in force, in short form. Numbers never change. The full text with 
 100. **The IPFS pack uses pinned ipfs-car and records the CID beside the CAR.**
 101. **First-load size budgets are measured plus 10% and enforced.** (changed by 107)
 102. **Private design documents were corrected, not copied into the repo.**
-103. **Quality gates do not prove real wallet, live chain or phone behaviour.** (changed by 132)
+103. **Quality gates do not prove real wallet, live chain or phone behaviour.**
 104. **The one-approval sell is off by default on every network.**
 105. **The SBOM is written by one pinned npm line; `npm ci` stops first on a wrong npm.**
 106. **A route's switch covers every leg of the route.**
@@ -126,7 +126,7 @@ The decisions in force, in short form. Numbers never change. The full text with 
 111. **The e2e wallet key stays in the test process.**
 112. **The e2e status host signs its file once per test.**
 113. **A DOM rehearsal of the browser flows runs in the normal tests.**
-114. **The fake chain is simpler than a live one; real wallets are untested there.** (changed by 132)
+114. **The fake chain is simpler than a live one; real wallets are untested there.**
 115. **npm ci is the first gate; Node and npm floors are enforced.** (changed by 255)
 116. **verify-live reports curl's error and checks name resolution first.**
 117. **Ethereum wallet and bridge code stay out of the Swap first load.**
@@ -140,7 +140,7 @@ The decisions in force, in short form. Numbers never change. The full text with 
 125. **Export says it left out unreadable moves.** (changed by 126)
 126. **Unreadable saved rows are set aside verbatim and never deleted.**
 127. **Scripts get temporary files from one helper that names a bad TMPDIR.**
-128. **A missing file is an uncacheable 404 from a miss-only Worker.**
+128. **A missing file is an uncacheable 404 from the Worker.** (changed by 214, 280)
 129. **A chunk that fails to load also offers Reload page.**
 130. **The not-found Worker source is part of the release fingerprint.**
 131. **Max estimates the fee with a one-token probe quote.**
@@ -151,7 +151,7 @@ The decisions in force, in short form. Numbers never change. The full text with 
 ## Activity, saved history and access (M11 on)
 
 135. **Import adds a bounded number of set-aside rows; own rows are kept.**
-136. **Signing refuses a transaction extension the app cannot encode.**
+136. **Signing refuses a transaction extension the app cannot encode.** (see 258)
 137. **The chain session is loaded lazily, outside the Swap first load.**
 138. **Pool, Activity, Status and Help load on demand with retry.**
 139. **Signing readiness is checked on connect and each runtime change.**
@@ -270,10 +270,10 @@ The decisions in force, in short form. Numbers never change. The full text with 
 246. **Enter on Move also does Continue to swap.**
 247. **Import adds only moves that fit; it never displaces existing ones.**
 248. **Superseded by 263.** minCommit matching rule.
-249. **The sequence floor is always read from KV.** (changed by 254)
+249. **The publish script always reads the sequence floor from KV.** (its deferred connect-src check is 254)
 250. **The chain block time is clamped to 1/4 to 4 times the configured one.**
 251. **CLI scripts are type-checked in place with JSDoc.**
-252. **Exactly two `v8 ignore if` branches are allowed, as written in AGENTS.md.**
+252. **Exactly two `v8 ignore if` branches are allowed; the archive has the proof that they are unreachable.**
 253. **A withdrawal is refused if the pallet's u128 maths would overflow.**
 254. **A guard compares CSP connect-src with the network config.**
 255. **The Node floor is 22.12.**
@@ -289,10 +289,10 @@ The decisions in force, in short form. Numbers never change. The full text with 
 265. **Content guards read text as text and skip binaries; secret scans read all.**
 266. **The status sequence floor lives in IndexedDB; no read, no swap.** (changed by 275)
 267. **Deploy test output goes to a temp file, then to the log.**
-268. **Faucet Worker failures log a reason code.** (changed by 278)
+268. **Superseded by 278.** Faucet Worker failure log lines; testnet keeps Workers Logs on.
 269. **Superseded by 278.** Faucet Worker upstream.
-270. **No Cloudflare invocation logs; only trimmed Worker console lines.**
-271. **Testnet can deploy from a manual, approved GitHub Actions run; mainnet deploys only from the release Mac.**
+270. **Mainnet stores no Cloudflare invocation logs, only trimmed Worker console lines; testnet is unchanged.**
+271. **Testnet can deploy from a manual, approved GitHub Actions run; the status file, mainnet, tags and rollback stay manual.**
 272. **Publish read-back retries stale KV; only confirmed reads are recorded.**
 273. **Live bridge evidence is scripted through the app's own bridge code.**
 274. **The round-trip script is dry unless --send passes every check.** (changed by 279, 288)
@@ -336,7 +336,7 @@ The decisions in force, in short form. Numbers never change. The full text with 
 ## Mainnet trial and launch rules
 
 308. **A look-only mainnet preview may run before launch; it cannot sign.**
-309. **First mainnet test: listed wallets only, 10 USDT a swap, no bridge.**
+309. **First mainnet test: listed wallets only, 10 USDT a swap, no bridge; deposits have no amount limit and withdrawals are never stopped.**
 310. **While limited, every page says who may trade and the swap limit.**
 311. **On mainnet one person can halt and reopen using pre-signed files.**
 312. **Launch fees are PDEX only, no free PDEX; warn before USDT arrives alone.**

@@ -877,8 +877,9 @@ Rules:
   reasoning, the tests and what was rejected go in the pull request.
 - Only real design choices and deviations from the design documents; not
   routine fixes.
-- When a later decision changes an earlier one, say so in the new entry
-  ("supersedes the part of 128 that...") and leave the old text.
+- When a later decision changes an earlier one, mark the earlier entry
+  `(changed by N)` or `**Superseded by N.**` in the short file. Never edit the
+  archive.
 
 Finding ids used in commits and decisions: `MON-*` (money path), `UI-*`,
 `REL-*` (release) from the full audit of 2026-11-12; `S<n> M/L/N` from the

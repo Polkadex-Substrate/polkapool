@@ -85,7 +85,7 @@ MONEY work too. They run as child processes, so their tests cover them without
 a coverage number.
 
 No ignore hints. The only exceptions are the two `v8 ignore if` branches named
-in docs/DECISIONS.md 252 (the pallet's amount1_optimal check in
+in decision 252 (proof in docs/archive/DECISIONS-FULL-2026-12-24.md; the pallet's amount1_optimal check in
 `addLiquidityAmounts` and `simulateAdd`), which are proved unreachable. The
 `ignore-hints` guard refuses any other.
 
