@@ -69,7 +69,7 @@ describe('docs/RELEASE.md: deploy testnet from GitHub (CEO decision 2026-12-06)'
   // Second review of 2026-12-06 (cto-team/swap/REVIEW-GH-DEPLOY-2026-12-06.md).
   const s5b = () => section('## 5b. Deploy testnet from GitHub', '## 6.').replace(/\s+/g, ' ');
   const d271 = () => {
-    const d = readFileSync(join(REPO, 'docs/DECISIONS.md'), 'utf8');
+    const d = readFileSync(join(REPO, 'docs/archive/DECISIONS-FULL-2026-12-24.md'), 'utf8'); // the full text; docs/DECISIONS.md is the short form
     const a = d.indexOf('\n271. **');
     expect(a).toBeGreaterThan(0);
     return d.slice(a, d.indexOf('\n\n', a + 1) < 0 ? undefined : d.indexOf('\n\n', a + 1)).replace(/\s+/g, ' ');

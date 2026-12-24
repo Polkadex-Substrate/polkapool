@@ -1,6 +1,7 @@
 // The M8 documents must point at things that exist (a runbook that names a
 // script that is not there is worse than none).
 import { describe, expect, test } from 'vitest';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,6 +150,17 @@ describe('M8 documents', () => {
     const s = t.slice(t.indexOf('## 10. IPFS'), t.indexOf('## 11. Mainnet'));
     for (const needle of ['ipfs-pack.sh', 'ipfs dag import', 'Pinner 2', 'ipfs.dweb.link', 'ipfs.w3s.link', 'DNSLink', 'second person']) expect(s, needle).toContain(needle);
     expect(s).not.toMatch(/npx --yes/);
+  });
+  test('DECISIONS is the short form, under 40 KB, and links to the full text, which nobody edits any more', () => {
+    const full = 'docs/archive/DECISIONS-FULL-2026-12-24.md';
+    expect(existsSync(join(REPO, full))).toBe(true);
+    expect(createHash('sha256').update(readFileSync(join(REPO, full))).digest('hex')).toBe('56561c201d90a6bc9f8e24be67d51eae6d6584acb562906110c38ee5ebb31fa7');
+    const short = read('docs/DECISIONS.md');
+    expect(Buffer.byteLength(short)).toBeLessThan(40_000);
+    expect(short).toContain('(archive/DECISIONS-FULL-2026-12-24.md)');
+    const nums = [...short.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    expect(nums).toEqual(nums.map((_, i) => i + 1)); // every number from 1, once, in order
+    expect(nums.length).toBeGreaterThanOrEqual(313);
   });
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
