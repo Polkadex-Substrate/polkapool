@@ -43,6 +43,6 @@ if [ -n "$BUDGET" ] || [ -n "$BUDGET_GZ" ]; then
   if [ -n "$BUDGET_GZ" ] && [ "$FIRST_GZ" -gt "$BUDGET_GZ" ]; then
     fail "first load is $FIRST_GZ bytes gzip, over the gzip budget of $BUDGET_GZ bytes"
   fi
-  finish "Code-split or remove weight before release, or raise the budget in bundle-budget.conf with the reason in docs/DECISIONS.md." "first load $FIRST bytes within budget ${BUDGET:-none} (gzip $FIRST_GZ within ${BUDGET_GZ:-none})"
+  finish "Code-split or remove weight before release, or raise the budget in bundle-budget.conf with the reason in the pull request." "first load $FIRST bytes within budget ${BUDGET:-none} (gzip $FIRST_GZ within ${BUDGET_GZ:-none})"
 fi
 finish "" "budget not set; measured first load $FIRST bytes ($FIRST_GZ gzip)"

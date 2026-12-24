@@ -22,7 +22,7 @@ Reading order for the first day:
    `test/ui/controller.test.ts` open next to `src/features/swap/controller.ts`.
 5. [RELEASE.md](RELEASE.md) sections 3 to 8 (key ceremony, status file,
    deploy, verify, rollback).
-6. [DECISIONS.md](DECISIONS.md) by search, never whole (section 10 below).
+6. [DECISIONS.md](DECISIONS.md), the decisions in short form (section 10 below).
 
 ---
 
@@ -857,26 +857,29 @@ Operational rules worth knowing before you touch anything:
 
 ## 10. How decisions are recorded
 
-`docs/DECISIONS.md` is the design log: about 250 numbered entries, grouped by
-milestone, each saying what was decided, why, and what follows. Do not read it
-whole; search it:
+`docs/DECISIONS.md` holds every decision in force in short form, one to three
+lines each. The reasons, evidence and history up to 24 December 2026 are in
+`docs/archive/DECISIONS-FULL-2026-12-24.md`, which is not edited any more. Do
+not read the archive whole; search it by number or finding:
 
 ```
-grep -nE "^[0-9]{1,3}\. " docs/DECISIONS.md
-grep -n "MON-14" docs/DECISIONS.md
+grep -nE "^(12|313)\. " docs/DECISIONS.md
+grep -nE -A20 "^264\. " docs/archive/DECISIONS-FULL-2026-12-24.md
+grep -n "MON-14" docs/archive/DECISIONS-FULL-2026-12-24.md
 ```
 
 Rules:
 
-- A new entry takes the next number (251 after this snapshot), gap-free;
-  `test/guards/qualityDocs.test.ts` fails on a gap or out-of-order number from
-  97 on. Never renumber or reuse.
-- Format: `251. **One-sentence decision.**` then the reasoning, the files
-  and tests, and what was rejected.
+- A new entry takes the next number, gap-free; `test/guards/qualityDocs.test.ts`
+  fails on a gap, an out-of-order number or a file over 40 KB. Never renumber or
+  reuse.
+- Format: `314. **One-sentence decision.**` and at most two more lines. The
+  reasoning, the tests and what was rejected go in the pull request.
 - Only real design choices and deviations from the design documents; not
   routine fixes.
-- When a later decision changes an earlier one, say so in the new entry
-  ("supersedes the part of 128 that...") and leave the old text.
+- When a later decision changes an earlier one, mark the earlier entry
+  `(changed by N)` or `**Superseded by N.**` in the short file. Never edit the
+  archive.
 
 Finding ids used in commits and decisions: `MON-*` (money path), `UI-*`,
 `REL-*` (release) from the full audit of 2026-11-12; `S<n> M/L/N` from the
