@@ -159,7 +159,7 @@ function run(setup: Setup = {}) {
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
   put('curl', FAKE_CURL);
   if (setup.daily) put('node', `#!${BASH}
-[ "$1 $2 $3 $4 $5" = "--no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network polkadex-testnet" ] || exit 2
+[ "$1 $2 $3 $4 $5" = "--no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network ${setup.mainnet ? 'polkadex' : 'polkadex-testnet'}" ] || exit 2
 cmp "$6" "$FAKE/site/status.json" || exit 2
 grep -q 'verified fixture' "$6" || { echo "ERROR: signature rejected" >&2; exit 1; }
 echo "release verifier read served bytes"
@@ -648,6 +648,11 @@ describe('daily testnet verification from a clean runner (#228)', () => {
       expect(r.code, r.out).toBe(1);
       expect(r.out).toContain('FAIL verify-live: status.json');
     }
+  });
+  test('mainnet has the same daily check (#496)', () => {
+    const r = run({ daily: true, mainnet: true, resolvers: DIG_OK, share: true, statusBody: '{"body":"verified fixture","sigs":[]}' });
+    expect(r.out).toContain('release verifier read served bytes'); expect(r.out).not.toContain('release directory');
+    expect(run({ daily: true, mainnet: true, resolvers: DIG_OK, share: true, noStatus: true }).out).toContain('FAIL verify-live: status.json');
   });
   test('the daily runner owns the retry budget for content and version reads', () => {
     for (const path of ['version.json', 'release-manifest.json']) {

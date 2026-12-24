@@ -124,6 +124,11 @@ test('two transient failures stop before the bridge and preserve the first faili
   expect(r.calls).toContain('git worktree remove');
 });
 
+test('only the exact FAILED: and FAIL markers name the first failing line, as before', () => {
+  const r = run({ RPC_FAIL: 'Failed to fetch a price hint\nproblem: relayer NOT OBSERVED' });
+  expect(r.out).toContain('failure=problem: relayer NOT OBSERVED');
+});
+
 test('a bad signature or missing delivery fails at once and the report is safe to post', () => {
   const bad = run({ SITE_FAIL: 'FAIL verify-live: status.json signature rejected @everyone https://example.org/hidden' });
   expect(bad.code).toBe(1);
