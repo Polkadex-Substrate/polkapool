@@ -207,7 +207,7 @@ const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.
  * A row naming an unpinned token contract is never read (review S1 L2).
  */
 const unread = (rows: readonly MoveRecord[], net: Readonly<PolkadexNetworkConfig>): string[] => rows.filter((r) => r.hash && !finalMove(r) && !pinMismatch(r, net)).map((r) => r.id);
-const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, dailyLeft: undefined, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
+const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, dailyLeft: undefined, pdexLacking: undefined, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 export class MoveController {
   private d: MoveDeps;
@@ -1075,7 +1075,8 @@ export class MoveController {
       const fresh = await this.prepare(review);
       if (this.d.refreshStatus && !await this.d.refreshStatus(fresh.form.direction).catch(() => false)) throw new Error('move.paused');
       if (version !== this.version || this.stopped) return;
-      const changed = fingerprint(review) !== fingerprint(fresh) || fresh.networkFee > review.networkFee * 12n / 10n;
+      const changed = fingerprint(review) !== fingerprint(fresh) || fresh.networkFee > review.networkFee * 12n / 10n
+        || (fresh.pdexLacking ?? 0n) > (review.pdexLacking ?? 0n);
       if (!changed && !this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
       const firstBlock = changed ? null : await this.d.session.bridge!.head();
       if (version !== this.version || this.stopped) return;

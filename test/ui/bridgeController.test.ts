@@ -169,6 +169,20 @@ describe('move review, submission and resume', () => {
       expect(f.c.getSnapshot()).toMatchObject({ error: null, review: { pdexLacking: asset === 'PDEX' ? null : 1_100_000_000_000n } }); f.c.stop();
     }
   });
+  test('PDEX added after the warning lets the move go on; a warning that is new or larger is shown before the wallet opens (#108)', async () => {
+    const P = 10n ** 12n;
+    const run = async (before: bigint, after: bigint) => {
+      const f = setup(), hold = (free: bigint) => f.f.setBalances({ native: { free, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } });
+      await f.c.connect(f.provider); hold(before); await f.c.review();
+      expect(f.c.getSnapshot().error).toBeNull(); hold(after); await f.c.confirm();
+      const { error, review } = f.c.getSnapshot(), sent = vi.mocked(f.evm.send).mock.calls.length; f.c.stop();
+      return { error, sent, lacking: review?.pdexLacking };
+    };
+    expect(await run(0n, 5n * P)).toEqual({ error: null, sent: 1, lacking: undefined });
+    expect(await run(0n, P / 2n)).toEqual({ error: null, sent: 1, lacking: undefined });
+    expect(await run(5n * P, 0n)).toEqual({ error: 'move.changed', sent: 0, lacking: 1_100_000_000_000n });
+    expect(await run(P / 2n, 0n)).toEqual({ error: 'move.changed', sent: 0, lacking: 1_100_000_000_000n });
+  });
   test('missing EVM wallets and paused routes cannot connect, and a user rejection is explained', async () => {
     const f = setup(); await f.c.connect(null); expect(f.c.getSnapshot().error).toBe('move.noEvmWallet');
     f.provider.request.mockRejectedValueOnce(new Error('user denied')); await f.c.connect(f.provider); expect(f.c.getSnapshot().error).toBe('move.walletCancelled');
