@@ -190,6 +190,7 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
       'esoGuiQRmZqcKq4d1xyZZtbs9cBsdtTYmv1Fq7RZKtpbdJtrf',
       'esngZZgQPDT6X7L5pqDG91gbk5ce3trhzAdCtkJTx5BDVYAEq',
       'esoKC7Au3yTnJV1eXHjwnH8z474ibnYXtLkMHxiZs1fURw72d',
+      'esnwg4V3arcDw7fwm1bJN9fwGZoJR811jJ7FByiDkrH4HrQ47',
     ]),
     maxSwapUsdt: 10_000_000n, // 10 USDT a swap (CEO, 2026-12-23)
   }),

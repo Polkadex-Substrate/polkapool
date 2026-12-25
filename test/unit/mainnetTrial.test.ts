@@ -123,6 +123,7 @@ describe('the settings', () => {
       'esoGuiQRmZqcKq4d1xyZZtbs9cBsdtTYmv1Fq7RZKtpbdJtrf',
       'esngZZgQPDT6X7L5pqDG91gbk5ce3trhzAdCtkJTx5BDVYAEq',
       'esoKC7Au3yTnJV1eXHjwnH8z474ibnYXtLkMHxiZs1fURw72d',
+      'esnwg4V3arcDw7fwm1bJN9fwGZoJR811jJ7FByiDkrH4HrQ47',
     ]);
   });
   test('a listed address must be a Polkadex address, once', () => {
