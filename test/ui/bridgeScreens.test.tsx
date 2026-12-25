@@ -754,8 +754,8 @@ test.each([
   expect(value('Tokens you get when they arrive')).toBe('1 tUSDT');
   const label = within(dialog).getByText('Network fee on ' + network, { selector: 'dt' });
   // Ethereum prices move between the review and the wallet, so the review shows the same amount as the card and the balance
-  // check (20% extra) and says who sets the fee (#502). A Polkadex fee is exact.
-  const note = 'An estimate with 20% extra. Your wallet sets the final fee.';
+  // check (20% extra) and says that the wallet can ask for more (#502). A Polkadex fee is exact.
+  const note = 'An estimate with 20% extra. Your wallet may ask for more.';
   expect(label.nextElementSibling?.textContent).toBe(step === 'outgoing' ? expected : `${expected} ${note}`);
   expect(within(dialog).queryByText(t('swap.networkFeeLabel'))).toBeNull();
   expect(m.send).not.toHaveBeenCalled();
