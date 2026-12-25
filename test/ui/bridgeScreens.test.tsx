@@ -720,8 +720,8 @@ test('UI-24: switching between the two modes shows "Loading the Move screen" at 
 });
 
 test.each([
-  ['permission', 'Fixture EVM', '0.000000000000002 ETH'],
-  ['incoming', 'Fixture EVM', '0.000000000000001 ETH'],
+  ['permission', 'Fixture EVM', '0.0000000000000024 ETH'],
+  ['incoming', 'Fixture EVM', '0.0000000000000012 ETH'],
   ['outgoing', 'Polkadex testnet', '0.000000001 PDEX'],
 ] as const)('the %s review names the sending network beside its native fee', async (step, network, expected) => {
   const m = mount(memoryStorage(), true, { ...TESTNET, bridge: { ...SEPOLIA, chainName: 'Fixture EVM', relayerFee: 3000n } });
@@ -753,7 +753,10 @@ test.each([
   expect(value('Fee to deliver the funds')).toBe(step === 'outgoing' ? '0.000000003 PDEX' : '0.000000000000004 ETH');
   expect(value('Tokens you get when they arrive')).toBe('1 tUSDT');
   const label = within(dialog).getByText('Network fee on ' + network, { selector: 'dt' });
-  expect(label.nextElementSibling?.textContent).toBe(expected);
+  // Ethereum prices move between the review and the wallet, so the review shows the same amount as the card and the balance
+  // check (20% extra) and says that the wallet can ask for more (#502). A Polkadex fee is exact.
+  const note = 'An estimate with 20% extra. Your wallet may ask for more.';
+  expect(label.nextElementSibling?.textContent).toBe(step === 'outgoing' ? expected : `${expected} ${note}`);
   expect(within(dialog).queryByText(t('swap.networkFeeLabel'))).toBeNull();
   expect(m.send).not.toHaveBeenCalled();
   expect(m.chain.send).not.toHaveBeenCalled();

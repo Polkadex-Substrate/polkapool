@@ -475,7 +475,7 @@ test('the pool fee follows the supplied rate and stays in the pool', () => {
 });
 
 test.each([
-  'move.sendAmount', 'move.totalToken', 'move.deliveryFee', 'move.networkFeeLabel',
+  'move.sendAmount', 'move.totalToken', 'move.deliveryFee', 'move.networkFeeLabel', 'move.networkFeeNote',
   'move.receiveAmount', 'move.confirm', 'wallet.gas',
 ] as const)('Move amounts and fees stay at grade five or below: %s', key => {
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);

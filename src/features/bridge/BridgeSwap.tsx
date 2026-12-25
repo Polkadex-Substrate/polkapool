@@ -647,7 +647,10 @@ function MoveReviewSheet({ c, review: r, svc, close }: { c: MoveController; revi
         <div><dt>{t('move.totalToken')}</dt><dd>{fmt(r.amount + r.tokenFee)}</dd></div>
       </>}
       <div><dt>{t('move.deliveryFee')}</dt><dd>{native(r.deliveryFee)}</dd></div>
-      <div><dt>{t('move.networkFeeLabel', { network: incoming ? chain : svc.net.label })}</dt><dd>{native(r.networkFee)}</dd></div>
+      <div><dt>{t('move.networkFeeLabel', { network: incoming ? chain : svc.net.label })}</dt><dd>
+        {/* The same amount as the card and the balance check: Ethereum prices can move before the wallet opens (#502). */}
+        {incoming ? <>{native(bridgeBudget(r.amount, r.tokenFee, 0n, r.networkFee, false).native)} <span className="dd-note">{t('move.networkFeeNote')}</span></> : native(r.networkFee)}
+      </dd></div>
       {!sale && <div><dt>{t('move.receiveAmount')}</dt><dd>{arrives}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={explorer} /></dd></div>
       {r.pasted ? <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{incoming ? t('move.confirmAddressCheck') : t('move.confirmEvmAddressCheck', { chain })}</label></dd></div>

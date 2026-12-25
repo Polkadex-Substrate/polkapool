@@ -240,6 +240,7 @@ export const COPY = Object.freeze({
   'move.totalToken': 'Amount plus move fee',
   'move.deliveryFee': 'Fee to deliver the funds',
   'move.networkFeeLabel': 'Network fee on {network}',
+  'move.networkFeeNote': 'An estimate with 20% extra. Your wallet may ask for more.',
   'move.receiveAmount': 'Tokens you get when they arrive',
   'move.approvalNote': 'This step gives permission to spend your tokens. The limit is the amount of this move plus its fee. No tokens move yet. You still pay the network fee. Once this step is confirmed, review the fee to send them.',
   'move.resetLimit': 'Set the limit to zero',
