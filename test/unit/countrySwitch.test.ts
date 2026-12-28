@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import * as status from '../../src/core/status/statusFile.ts';
 import { FEATURES, mayStart, parseStatusBody, type StatusBody, type StatusState } from '../../src/core/status/statusFile.ts';
 import { directionView, fileView } from '../../src/core/status/view.ts';
-import { bodyFromIntent, describeBody, parseIntent } from '../../scripts/release/lib/status.ts';
+import { bodyFromIntent, describeBody, parseIntent, reopenedCountries } from '../../scripts/release/lib/status.ts';
 import worker from '../../worker/index.ts';
 import { statusView } from '../../scripts/spikes/bridge-live-roundtrip.mjs';
 
@@ -78,6 +78,12 @@ describe('the release tools', () => {
   test('a signed code without a name is still shown to the signer', () => {
     expect(describeBody(raw({ blockedCountries: ['AA', 'IN'] })).join('\n')).toContain('NOT OFFERED IN: no such country (AA), India (IN)');
     expect(parseIntent(intent({ blockedCountries: ['AA'] })).ok).toBe(false);
+  });
+  test('the warning names only the countries that open again', () => {
+    const b = (list?: string[]) => parseStatusBody(raw(list ? { blockedCountries: list } : {}))!;
+    expect(reopenedCountries(b(['IN', 'US']), b(['US']))).toBe('WARNING: this file offers the app again in: India (IN)');
+    expect(reopenedCountries(b(['IN']), b())).toContain('India (IN)');
+    for (const [live, next] of [[null, b()], [b(), b(['IN'])], [b(['IN']), b(['IN', 'US'])], [b(), b()]] as const) expect(reopenedCountries(live, next)).toBeNull();
   });
   test('the live check judges the switches, not the place it runs in, and names the countries', () => {
     const v = statusView(state(['IN']) as never, ['in', 'out']);
