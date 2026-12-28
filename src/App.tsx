@@ -71,7 +71,7 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
   const [testnetHidden, setTestnetHidden] = useState(false);
   const connection = svc.conn;
   // The provider renders again on every change of the status file.
-  const stop = svc.status ? countryStop(svc.status.getSnapshot()) : null;
+  const stop = countryStop(svc.status!.getSnapshot());
   const connectionLabel = t(connectionCopy(connection).badge);
   const connectionTone = connection === 'connected' ? 'ok'
     : connection === 'connecting' || connection === 'reconnecting' ? 'wait' : 'bad';

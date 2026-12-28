@@ -1034,14 +1034,20 @@ other change (section 7):
 - **Every later file must repeat the list while it is in use.** A file without
   it opens the app everywhere again. That includes a reopen file signed in
   advance (section 7b): after you start using a list, sign those again with it.
+  `status-verify.mjs` and `status-publish.sh` print a warning that names each
+  country the new file opens again.
 - Visitors from a listed country can still withdraw from the pool, see Activity
   and follow a move. If the country is not known (Tor, some networks), new
   operations stop too while a list is in use.
 - **Only v0.23.0 and later read the list.** An older app refuses the whole file,
   so new operations stop for everyone who has it open until they reload. After a
-  rollback to an older release, publish a file without the list.
+  rollback to an older release, publish a file without the list, from a checkout
+  of v0.23.0 or later. An older app open in the same browser also makes that
+  browser forget the newest file it has seen, so an old signed file could be
+  accepted there. Mainnet never had an older app. On the testnet, raise `minSeq`
+  to the first file with a list (section 7a) in the next release.
 - The Worker reads the country from Cloudflare and returns it to the visitor's
-  own browser with the status file. It is not stored or logged.
+  own browser with the status file. Our code does not store or log it.
 - **Limits.** A VPN gets around it, and it covers this app only. The network
   stays open to other apps.
 

@@ -65,7 +65,7 @@ const REGIONS = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none'
 /** Names the list has for something other than a country: a switch for one of them would stop nobody. */
 const NO_COUNTRY = new Set(['AC', 'CP', 'CQ', 'DG', 'EA', 'EU', 'EZ', 'IC', 'QO', 'TA', 'UN', 'XA', 'XB', 'ZZ']);
 /** The country's name, or null for a code the host never sends: no country, or an old or second code (UK is GB). */
-export function countryName(code: unknown): string | null {
+function countryName(code: unknown): string | null {
   if (!isCountryCode(code) || NO_COUNTRY.has(code) || Intl.getCanonicalLocales(`und-${code}`)[0] !== `und-${code}`) return null;
   return REGIONS.of(code) ?? null;
 }
@@ -128,6 +128,14 @@ export function bodyFromIntent(i: StatusIntent): string {
 
 function iso(s: number): string { return new Date(s * 1000).toISOString().replace('.000Z', 'Z'); }
 
+const named = (codes: readonly string[]): string => codes.map((c) => `${countryName(c) ?? 'no such country'} (${c})`).join(', ');
+
+/** A warning when `next` offers the app again where `live` does not, or null (DECISIONS 315). */
+export function reopenedCountries(live: StatusBody | null, next: StatusBody): string | null {
+  const again = (live?.blockedCountries ?? []).filter((c) => !next.blockedCountries?.includes(c));
+  return again.length ? `WARNING: this file offers the app again in: ${named(again)}` : null;
+}
+
 /** Plain-words summary a key holder reads before signing. */
 export function describeBody(text: string): string[] {
   const b = parseStatusBody(text);
@@ -141,7 +149,7 @@ export function describeBody(text: string): string[] {
     `swaps:      ${open(['swap'])}`,
     `pool adds:  ${open(['poolAdd'])}`,
     `moves:      ${open(['moveIn', 'moveOut'])}`,
-    `countries:  ${b.blockedCountries ? `NOT OFFERED IN: ${b.blockedCountries.map((c) => `${countryName(c) ?? 'no such country'} (${c})`).join(', ')}` : 'offered everywhere'}`,
+    `countries:  ${b.blockedCountries ? `NOT OFFERED IN: ${named(b.blockedCountries)}` : 'offered everywhere'}`,
     `message:    ${b.messageKey === null ? '(none)' : `${COPY[b.messageKey as keyof typeof COPY]} [${b.messageKey}]`}`,
     ...(b.minCommit ? [`minCommit:  ${b.minCommit}`] : []),
     `body sha256: ${sha256Hex(text)}`,

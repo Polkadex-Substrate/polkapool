@@ -34,7 +34,7 @@ const STATUS_HEADERS: Array<[string, string]> = [
 
 /**
  * The country Cloudflare saw the request come from, for the country switch of the status file (DECISIONS 315). It goes
- * back to the visitor's own browser only: it is never stored, logged or sent anywhere. No header when it is not known
+ * back to the visitor's own browser only: this code never stores, logs or sends it anywhere else. No header when it is not known
  * (XX, Tor's T1, or no answer).
  */
 function country(request: Request): Array<[string, string]> {
