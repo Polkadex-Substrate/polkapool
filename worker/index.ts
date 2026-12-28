@@ -32,6 +32,17 @@ const STATUS_HEADERS: Array<[string, string]> = [
   ['Access-Control-Allow-Origin', '*'],
 ];
 
+/**
+ * The country Cloudflare saw the request come from, for the country switch of the status file (DECISIONS 315). It goes
+ * back to the visitor's own browser only: this code never stores, logs or sends it anywhere else. No header when it is not known
+ * (XX, Tor's T1, or no answer).
+ */
+function country(request: Request): Array<[string, string]> {
+  const code = (request as { cf?: { country?: unknown } }).cf?.country;
+  return typeof code === 'string' && /^[A-Z]{2}$/.test(code) && code !== 'XX'
+    ? [['X-Visitor-Country', code], ['Access-Control-Expose-Headers', 'X-Visitor-Country']] : [];
+}
+
 async function status(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: [...STATUS_HEADERS, ['Allow', 'GET, HEAD']] });
   let body: string | null;
@@ -41,7 +52,7 @@ async function status(request: Request, env: Env): Promise<Response> {
     missing.headers.set('Access-Control-Allow-Origin', '*');
     return missing;
   }
-  return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers: STATUS_HEADERS });
+  return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers: [...STATUS_HEADERS, ...country(request)] });
 }
 
 // ---- Problem reports (DECISIONS 280, docs/FEEDBACK.md) ----------------------

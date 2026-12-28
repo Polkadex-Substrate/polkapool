@@ -342,3 +342,4 @@ The decisions in force, in short form. Numbers never change. The full text with 
 312. **Launch fees are PDEX only, no free PDEX; warn before USDT arrives alone.**
 313. **Testing and review follow risk: MONEY, NORMAL or LIGHT.**
 314. **The live mainnet app is checked once a day from the first signed mainnet tag; failures and one weekly PASS go to issue 496.**
+315. **The signed status file can stop new operations by country, with an empty list at launch. An unknown country is stopped too while a list is in use. Withdrawals, Activity and tracking never ask.**

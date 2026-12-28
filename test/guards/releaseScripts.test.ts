@@ -122,6 +122,24 @@ describe('status key ceremony and signing, end to end with test keys', () => {
     expect(back.err).toContain(`its sequence ${BASE + 1} is not higher than the last published ${BASE + 2}`);
   });
 
+  // Review of #509: a file made without the country list opens the app everywhere again, and nothing else says so.
+  test('a file that drops a country from the live list says which countries open again, before anyone publishes it', () => {
+    const keys = pubs.join(','), now = Math.floor(Date.now() / 1000);
+    const pems = ['a', 'b'].map((n) => readFileSync(join(TMP, `${n}.pem`), 'utf8'));
+    const make = (name: string, seq: number, blockedCountries?: string[]) => {
+      const body = JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: BASE + seq, issuedAt: now - 60, mode: 'normal', off: [], messageKey: null, ...(blockedCountries ? { blockedCountries } : {}) });
+      const parts = pems.map((pem, i) => { const f = join(TMP, `${name}-sig${i}.json`); writeFileSync(f, JSON.stringify(legacySigFile(body, pem))); return f; });
+      const r = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--out', join(TMP, `${name}.json`), ...parts]);
+      expect(r.code, r.err).toBe(0);
+    };
+    make('list', 11, ['IN', 'US']); make('dropped', 12); make('shorter', 13, ['US']); make('longer', 14, ['IN', 'KP', 'US']);
+    const verify = (from: string | null, to: string) => node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, ...(from ? ['--previous', join(TMP, `${from}.json`)] : []), join(TMP, `${to}.json`)]);
+    const all = verify('list', 'dropped');
+    expect(all.code, all.err).toBe(0); expect(all.err).toContain('WARNING: this file offers the app again in: India (IN), United States (US)');
+    expect(verify('list', 'shorter').err).toContain('offers the app again in: India (IN)\n');
+    for (const r of [verify('list', 'longer'), verify(null, 'dropped'), verify('dropped', 'shorter')]) { expect(r.code, r.err).toBe(0); expect(r.err).not.toContain('WARNING'); }
+  });
+
   // Second review of #143 (thread on lib/status.ts:342): combine and verify refuse a message key this checkout has no
   // copy for, as the app does. Such a file, made the way an older checkout signs, can still be the live one: read as
   // the previous file it gives the sequence floor only, so it never blocks the file that replaces it (status-publish.sh).

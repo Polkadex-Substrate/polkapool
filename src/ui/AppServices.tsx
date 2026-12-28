@@ -25,6 +25,7 @@ import type { MoveController } from '../features/bridge/controller.ts';
 import { loaders, type MoveModules } from '../features/bridge/loaders.ts';
 import { hasStoredMoves } from '../features/bridge/shared.ts';
 import { connectionErrorView, type ConnectionErrorView } from '../core/status/connectionError.ts';
+import { countryStop } from '../core/status/statusFile.ts';
 
 export type { AppServiceFactories };
 
@@ -191,7 +192,7 @@ export function AppServicesProvider(props: {
   );
   const swap = useMemo(() => (session && hash ? new SwapController({
     session, net, configOk, lookOnly, approvalsAllowed, statusAllows, activity, storage: factories.storage,
-    hasRecentStatus: status.hasRecentStatus,
+    hasRecentStatus: status.hasRecentStatus, countryStop: () => countryStop(status.getSnapshot()),
     refreshStatus: () => status.ensure('swap'), onStatusChange: status.subscribe,
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
   }) : null), [session, hash, net, configOk, lookOnly, approvalsAllowed, statusAllows, activity, factories, appCommit]);
@@ -207,7 +208,7 @@ export function AppServicesProvider(props: {
   );
   const pool = useMemo(() => (session && hash ? new PoolController({
     session, net, configOk, lookOnly, approvalsAllowed, statusAllowsAdd, activity,
-    hasRecentStatus: status.hasRecentStatus,
+    hasRecentStatus: status.hasRecentStatus, countryStop: () => countryStop(status.getSnapshot()),
     refreshStatus: () => status.ensure('poolAdd'), onStatusChange: status.subscribe,
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
     startActive: false, // the Pool page shows it while mounted

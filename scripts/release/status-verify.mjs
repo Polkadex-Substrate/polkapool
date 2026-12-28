@@ -17,7 +17,7 @@
 import { parseArgs } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
-import { checkForPublish, describeBody } from './lib/status.ts';
+import { checkForPublish, describeBody, reopenedCountries } from './lib/status.ts';
 import { parseStatusBody } from '../../src/core/status/statusFile.ts';
 import { NETWORKS } from '../../src/config/networks.ts';
 import { die, note, parseNetwork, readText, resolveKeys } from './lib/cli.mjs';
@@ -67,6 +67,8 @@ const r = checkForPublish(file, { keys, threshold: 2, network, verify: await sta
 if (!r.ok) die(`${filePath}: ${r.error}`);
 if (values.previous) note('Proposed status file');
 for (const l of describeBody(file.body)) note(`  ${l}`);
+const reopened = reopenedCountries(prevBody, r.value);
+if (reopened) note(reopened);
 if (values['print-sequence']) {
   process.stdout.write(String(strictSequence ?? r.value.seq));
 } else process.stdout.write(`OK   ${filePath}: the app accepts this status file for ${network}\n`);
