@@ -10,6 +10,7 @@ import { useAppServices } from '../../ui/AppServices.tsx';
 import { moveDirection } from '../status/direction.ts';
 import { helpMoveOutKey } from '../../core/status/view.ts';
 import { limitVars } from '../swap/format.ts';
+import { SiteLinks } from '../../ui/SiteLinks.tsx';
 import { SEPOLIA, walletToken } from '../../config/bridge.ts';
 import { windowText } from '../bridge/windowText.ts';
 
@@ -126,6 +127,7 @@ function HelpContent({ net, build, loadRelease, target }: HelpProps & { target?:
       </div>
       {net && build && <RealAppPanel net={net} build={build} loadRelease={loadRelease} />}
       <p className="help-feedback">{t('help.feedback')} <FeedbackLink /></p>
+      <p className="help-pages">{t('help.website')} <SiteLinks className="link" /></p>
     </section>
   );
 }
