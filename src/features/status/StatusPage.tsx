@@ -14,6 +14,8 @@ import { noSub } from '../../ui/noSub.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
 
 const NO_SNAPSHOT = (): null => null;
+/** Country names in the app's one language; a code without a name shows as the code. */
+const COUNTRY_NAMES = new Intl.DisplayNames(['en'], { type: 'region' });
 /** The pool snapshot, or null before the pool controller exists. */
 function usePoolSnapshot(c: PoolController | null | undefined): PoolSnapshot | null {
   return useSyncExternalStore(c?.subscribe ?? noSub, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
@@ -128,6 +130,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
               ? <>
                   {t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.signed })}
                   <span className="dd-note">{file.off.length > 0 ? t('status.file.off', { list: file.off.map((f) => t(`status.feature.${f}`)).join(', ') }) : t('status.file.none')}</span>
+                  {file.blockedCountries && <span className="dd-note">{t('status.file.countries', { list: file.blockedCountries.map((c) => COUNTRY_NAMES.of(c)).join(', ') })}</span>}
                   {file.messageKey && <span className="dd-note">{tKey(file.messageKey, {}, 'status.noMessage')}</span>}
                 </>
               : tKey(file.reasonKey, {}, 'status.noMessage')}

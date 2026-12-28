@@ -1017,6 +1017,37 @@ and have their own status publisher token, so either one can act alone, with
 - Whoever halts or reopens tells the other person at once. Reopen only when the
   cause is known. No script enforces these two rules.
 
+### 7c. Turning new operations off for a country
+
+The app is offered everywhere until a signed status file says otherwise
+(DECISIONS 315). To stop new swaps, pool deposits and moves for visitors from a
+country, add its two-letter code to the intent file and publish it like any
+other change (section 7):
+
+```
+"blockedCountries": ["IN", "US"]
+```
+
+- Codes are the ISO ones, in capitals: the United Kingdom is `GB`. The tool
+  refuses anything the host does not use, and shows the names before you sign.
+- To lift it, publish a file without the line.
+- **Every later file must repeat the list while it is in use.** A file without
+  it opens the app everywhere again. That includes a reopen file signed in
+  advance (section 7b): after you start using a list, sign those again with it.
+- Visitors from a listed country can still withdraw from the pool, see Activity
+  and follow a move. If the country is not known (Tor, some networks), new
+  operations stop too while a list is in use.
+- **Only v0.23.0 and later read the list.** An older app refuses the whole file,
+  so new operations stop for everyone who has it open until they reload. After a
+  rollback to an older release, publish a file without the list.
+- The Worker reads the country from Cloudflare and returns it to the visitor's
+  own browser with the status file. It is not stored or logged.
+- **Limits.** A VPN gets around it, and it covers this app only. The network
+  stays open to other apps.
+
+Rehearse it on the testnet first: add a country you can visit from, check the
+notice and a withdrawal, then lift it.
+
 ## 8. Rollback
 
 A rollback changes the code only. It does not change the status: the Worker

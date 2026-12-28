@@ -4,6 +4,7 @@ import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, t
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusRouteHeading, routeFocus, skipToContent } from './ui/routeFocus.ts';
 import { trackStickyTop } from './ui/stickyTop.ts';
+import { countryStop } from './core/status/statusFile.ts';
 import { SiteLinks } from './ui/SiteLinks.tsx';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
@@ -69,6 +70,8 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
   const { pathname } = useLocation();
   const [testnetHidden, setTestnetHidden] = useState(false);
   const connection = svc.conn;
+  // The provider renders again on every change of the status file.
+  const stop = svc.status ? countryStop(svc.status.getSnapshot()) : null;
   const connectionLabel = t(connectionCopy(connection).badge);
   const connectionTone = connection === 'connected' ? 'ok'
     : connection === 'connecting' || connection === 'reconnecting' ? 'wait' : 'bad';
@@ -87,6 +90,8 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
       {lookOnly && <div className="strip strip-testnet" role="note"><span className="strip-text">{t('shell.mainnetPreview')}</span></div>}
       {/* The same for a limited test (DECISIONS 310): everyone sees who may trade and how much. */}
       {!lookOnly && net.trial && <div className="strip strip-testnet" role="note"><span className="strip-text">{t('trial.banner', { cap: amountText(net, net.trial.maxSwapUsdt, 'USDT', 'down') })}</span></div>}
+      {/* No close button either: it says why nothing new can start (DECISIONS 315). */}
+      {stop && <div className="strip strip-warn" role="note"><span className="strip-text">{t(stop === 'listed' ? 'country.listed' : 'country.unknown')}</span></div>}
       {pathGateway && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.pathGateway')}</span></div>}
       <header className="topbar" ref={topbar}>
         <div className="topbar-inner">

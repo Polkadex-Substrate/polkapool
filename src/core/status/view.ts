@@ -3,7 +3,7 @@
 // checked to exist in test/unit/statusView.test.ts).
 
 import { depthView, type DepthInput } from '../pool/depth.ts';
-import type { Feature, StatusMode, StatusState } from './statusFile.ts';
+import { countryStop, type Feature, type StatusMode, type StatusState } from './statusFile.ts';
 
 export type DirectionKind = 'open' | 'paused' | 'unavailable' | 'unknown';
 export interface DirectionView { kind: DirectionKind; whyKey: string }
@@ -29,6 +29,8 @@ export function directionView(i: DirectionInput): DirectionView {
   if (!i.capable) return { kind: 'unavailable', whyKey: 'status.dir.why.upgrade' };
   if (i.allowed) return { kind: 'open', whyKey: 'status.dir.why.open' };
   if (i.status.kind === 'unverified') return { kind: 'paused', whyKey: 'status.dir.why.unverified' };
+  const stop = countryStop(i.status);
+  if (stop) return { kind: 'paused', whyKey: stop === 'listed' ? 'status.dir.why.country' : 'status.dir.why.countryUnknown' };
   if (i.status.body.mode === 'halt') return { kind: 'paused', whyKey: 'status.dir.why.halt' };
   if (i.status.body.off.includes(i.feature)) return { kind: 'paused', whyKey: 'status.dir.why.switch' };
   return { kind: 'paused', whyKey: 'status.dir.why.refresh' };
@@ -45,13 +47,13 @@ export function helpMoveOutKey(v: DirectionView): string {
 }
 
 export type FileView =
-  | { kind: 'verified'; mode: StatusMode; seq: number; signed: string; off: Feature[]; messageKey: string | null }
+  | { kind: 'verified'; mode: StatusMode; seq: number; signed: string; off: Feature[]; messageKey: string | null; blockedCountries?: string[] }
   | { kind: 'unverified'; reasonKey: string };
 
 export function fileView(st: StatusState): FileView {
   if (st.kind === 'unverified') return { kind: 'unverified', reasonKey: `status.file.unverified.${st.reason}` };
   const b = st.body;
-  return { kind: 'verified', mode: b.mode, seq: b.seq, signed: formatUtc(b.issuedAt), off: b.off, messageKey: b.messageKey };
+  return { kind: 'verified', mode: b.mode, seq: b.seq, signed: formatUtc(b.issuedAt), off: b.off, messageKey: b.messageKey, ...(b.blockedCountries ? { blockedCountries: b.blockedCountries } : {}) };
 }
 
 /** "2026-11-04 09:30 UTC" from unix seconds. */

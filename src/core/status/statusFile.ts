@@ -18,6 +18,7 @@ export interface StatusBody {
   off: Feature[];
   messageKey: string | null;
   minCommit?: string; // read and kept for the tools, never enforced (DECISIONS 263)
+  blockedCountries?: string[]; // two-letter codes, sorted; absent when nothing is blocked (DECISIONS 315)
 }
 
 export interface StatusFile { body: string; sigs: Array<{ key: string; sig: string }> }
@@ -32,6 +33,16 @@ export const STATUS_DOMAIN = 'polkapool-status/v1\n';
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const HEX64 = /^0x[0-9a-fA-F]{128}$/;
 const MESSAGE_KEY = /^status\.[A-Za-z0-9.]+$/;
+
+/** An ISO 3166 two-letter code. XX is how the host says "not known", so it is never a country. */
+export function isCountryCode(v: unknown): v is string {
+  return typeof v === 'string' && /^[A-Z]{2}$/.test(v) && v !== 'XX';
+}
+
+/** One form only: at least one code, sorted, none twice. A file with any other list is refused whole. */
+function isCountryList(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length > 0 && v.every((c, i) => isCountryCode(c) && (i === 0 || v[i - 1] < c));
+}
 
 export function statusMessageBytes(body: string): Uint8Array {
   return new TextEncoder().encode(STATUS_DOMAIN + body);
@@ -53,7 +64,7 @@ export function parseStatusBody(text: string): StatusBody | null {
   try { o = JSON.parse(text); } catch { return null; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
   const r = o as Record<string, unknown>;
-  const allowed = new Set(['v', 'network', 'seq', 'issuedAt', 'expiresAt', 'mode', 'off', 'messageKey', 'minCommit']);
+  const allowed = new Set(['v', 'network', 'seq', 'issuedAt', 'expiresAt', 'mode', 'off', 'messageKey', 'minCommit', 'blockedCountries']);
   if (Object.keys(r).some((k) => !allowed.has(k))) return null;
   if (r.v !== 1) return null;
   if (r.network !== 'polkadex' && r.network !== 'polkadex-testnet') return null;
@@ -63,11 +74,13 @@ export function parseStatusBody(text: string): StatusBody | null {
   if (new Set(r.off).size !== r.off.length) return null;
   if (r.messageKey !== null && (typeof r.messageKey !== 'string' || !MESSAGE_KEY.test(r.messageKey))) return null;
   if (r.minCommit !== undefined && (typeof r.minCommit !== 'string' || !/^[0-9a-f]{7,40}$/.test(r.minCommit))) return null;
+  if (r.blockedCountries !== undefined && !isCountryList(r.blockedCountries)) return null;
   const body: StatusBody = {
     v: 1, network: r.network, seq: r.seq, issuedAt: r.issuedAt,
     mode: r.mode, off: r.off as Feature[], messageKey: r.messageKey as string | null,
   };
   if (typeof r.minCommit === 'string') body.minCommit = r.minCommit;
+  if (r.blockedCountries !== undefined) body.blockedCountries = r.blockedCountries;
   return body;
 }
 
@@ -119,8 +132,26 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
 
 /** What the app knows about the status right now. */
 export type StatusState =
-  | { kind: 'verified'; body: StatusBody }
+  /** country: where the site's host saw this visitor, null when not known. Set only while the file blocks a country. */
+  | { kind: 'verified'; body: StatusBody; country?: string | null }
   | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' | 'storage' };
+
+export type CountryStop = 'listed' | 'unknown';
+
+/**
+ * Whether the visitor's country stops new operations (DECISIONS 315). With no list, never. With one, an unknown country
+ * is stopped like a listed one: the switch fails closed.
+ */
+export function countryStop(st: StatusState): CountryStop | null {
+  if (st.kind !== 'verified' || !st.body.blockedCountries) return null;
+  if (!st.country) return 'unknown';
+  return st.body.blockedCountries.includes(st.country) ? 'listed' : null;
+}
+
+/** The reason a form gives, or null when the country is not why. */
+export function countryKey(stop: CountryStop | null | undefined, listed: string): string | null {
+  return stop === 'listed' ? listed : stop ? 'status.country.unknown' : null;
+}
 
 /**
  * Fail closed for NEW operations (FR-K2). True only with a verified
@@ -129,6 +160,7 @@ export type StatusState =
  */
 export function mayStart(op: Feature, st: StatusState): boolean {
   if (st.kind !== 'verified') return false;
+  if (countryStop(st)) return false;
   const b = st.body;
   if (b.mode === 'halt') return false;
   if (b.mode === 'maintenance') return !b.off.includes(op);

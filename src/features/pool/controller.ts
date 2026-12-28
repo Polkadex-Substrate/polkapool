@@ -31,6 +31,7 @@ import { integrityVerdict, quoteDeviationBps, type IntegrityVerdict } from '../.
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { legInBlock, supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
+import type { CountryStop } from '../../core/status/statusFile.ts';
 import { trialRefusal } from '../../core/trial.ts';
 import {
   poolPresign, poolResult, shareAfterBps, type LiquidityPlan, type PoolSide, type PoolState,
@@ -56,6 +57,8 @@ export interface PoolControllerDeps {
   approvalsAllowed: boolean;
   /** The status gate for new deposits ('poolAdd'). Withdrawals never ask it (PRD Appendix A). */
   statusAllowsAdd(): boolean;
+  /** The visitor's country, when that is why statusAllowsAdd says no (DECISIONS 315). */
+  countryStop?(): CountryStop | null;
   hasRecentStatus?(): boolean;
   /** Calls back on every status answer, so the deposit checks run again at once and never wait for the next block (issue 153). */
   onStatusChange?(cb: () => void): () => void;
@@ -794,7 +797,7 @@ export class PoolController {
       trial: net.trial,
     };
     const amount: ParseResult = parseAmount(f.text, this.decimals(f.side));
-    const add = preflightAdd({ ...base, held: read?.held ?? null, statusAllows: this.d.statusAllowsAdd(), side: f.side, amount, typedDecimals: this.decimals(f.side) });
+    const add = preflightAdd({ ...base, held: read?.held ?? null, statusAllows: this.d.statusAllowsAdd(), countryStop: this.d.countryStop?.() ?? null, side: f.side, amount, typedDecimals: this.decimals(f.side) });
     const request: RemoveRequest = f.percent !== null ? { kind: 'percent', percent: f.percent } : { kind: 'exact', amount: parseAmount(f.sharesText, 0) };
     const remove = preflightRemove({ ...base, held: read?.held ?? null, request });
     // A block re-read makes the pool "Updating" for a moment (issue 330).

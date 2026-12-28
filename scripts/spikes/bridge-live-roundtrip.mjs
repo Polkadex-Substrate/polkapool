@@ -722,10 +722,11 @@ export function statusView(state, directions) {
     return { line: `status file: not verified (${why}); the app keeps new moves off`,
       refusals: directions.map((d) => `the signed status file is not verified (${why}), so the app would not start a move ${d}`) };
   }
-  const b = state.body;
+  const b = state.body, { blockedCountries: _countries, ...open } = b, switches = { ...state, body: open };
   return {
-    line: `status file: sequence ${b.seq}, mode ${b.mode}, switched off: ${b.off.length ? b.off.join(', ') : 'nothing'}`,
-    refusals: directions.filter((d) => !mayStart(feature[d], state))
+    line: `status file: sequence ${b.seq}, mode ${b.mode}, switched off: ${b.off.length ? b.off.join(', ') : 'nothing'}${b.blockedCountries ? `, not offered in: ${b.blockedCountries.join(', ')}` : ''}`,
+    // The switches only: the machine this runs on is no visitor, so its country says nothing (DECISIONS 315).
+    refusals: directions.filter((d) => !mayStart(feature[d], switches))
       .map((d) => `the signed status file (sequence ${b.seq}, mode ${b.mode}) has ${feature[d]} off, so the app would not start a move ${d}`),
   };
 }

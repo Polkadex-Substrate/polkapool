@@ -26,6 +26,7 @@ import { maxBig, minBig } from '../amounts/rounding.ts';
 import type { AssetKindJson } from '../encoding/assetKind.ts';
 import type { IntegrityVerdict } from '../quotes/integrity.ts';
 import type { Connection, IssueVar } from '../swap/preflight.ts';
+import { countryKey, type CountryStop } from '../status/statusFile.ts';
 import { trialRefusal, type Trial } from '../trial.ts';
 import {
   maxRemove, planAdd, planRemove, removeOverflows, sharesForPercent, smallestAdd, smallestRemove,
@@ -89,6 +90,8 @@ export interface AddContext extends PoolContext {
   /** The account's pool shares at the same block as `state`; null until read. A first deposit creates the holding. */
   held: bigint | null;
   statusAllows: boolean;
+  /** Set when the visitor's country is why (DECISIONS 315). */
+  countryStop?: CountryStop | null;
   side: PoolSide;
   amount: ParseResult;
   typedDecimals: number;
@@ -104,7 +107,7 @@ export interface AddPreflight {
 
 type Env = { issue: PoolIssue | null };
 
-function environment(c: PoolContext, statusAllows: boolean | null): Env {
+function environment(c: PoolContext, statusAllows: boolean | null, stop: CountryStop | null = null): Env {
   if (!c.configOk) return { issue: block('config', c.lookOnly ? 'shell.previewClosed' : 'shell.configBlocked', null) };
   if (!c.approvalsAllowed) return { issue: block('approvalsOff', 'shell.pathGateway', null) };
   if (c.connection === 'connecting') return { issue: idle('connecting', 'conn.connecting') };
@@ -112,7 +115,7 @@ function environment(c: PoolContext, statusAllows: boolean | null): Env {
   if (c.connection === 'wrong-network') return { issue: idle('wrongNetwork', 'conn.wrongNetwork') };
   if (c.signingIssue) return { issue: block('signing', c.signingIssue, null) };
   if (!c.poolCapability) return { issue: block('capability', 'pool.unavailable.main', 'pool.unavailable.second') };
-  if (statusAllows === false) return { issue: block('status', 'status.paused.pool', 'status.paused.second') };
+  if (statusAllows === false) return { issue: block('status', countryKey(stop, 'status.country.pool') ?? 'status.paused.pool', stop ? 'status.country.second' : 'status.paused.second') };
   if (c.pool === 'unknown') return { issue: idle('poolUnknown', 'pool.reading') };
   if (c.pool === 'none') return { issue: block('noPool', 'pool.none.main', 'pool.none.second') };
   if (c.pool === 'empty') return { issue: block('emptyPool', 'pool.empty.main', 'pool.empty.second') };
@@ -180,7 +183,7 @@ export function preflightAdd(c: AddContext): AddPreflight {
   let plan: AddPlan | null = null;
   const result = (issue: PoolIssue | null): AddPreflight => ({ issues: issue ? [issue] : [], plan, max });
 
-  const env = environment(c, c.statusAllows);
+  const env = environment(c, c.statusAllows, c.countryStop);
   if (env.issue) return result(env.issue);
   if (c.account && trialRefusal(c.trial, c.account, null)) return result(block('trialWallet', 'trial.wallet', null));
 

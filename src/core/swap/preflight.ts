@@ -29,6 +29,7 @@ import { exactOutOverflowLimit, largestInputForOut, poolOutLimit, smallestInputF
 import { maxSold, minReceived } from '../amm/protection.ts';
 import { planFeePayer, type FeePayer } from '../fees/feeAssetPlanner.ts';
 import { usdtSideOf, type IntegrityVerdict } from '../quotes/integrity.ts';
+import { countryKey, type CountryStop } from '../status/statusFile.ts';
 import { trialRefusal, type Trial } from '../trial.ts';
 
 export type SwapAsset = 'PDEX' | 'USDT';
@@ -66,6 +67,8 @@ export interface PreflightContext {
   swapCapability: boolean;
   connection: Connection;
   statusAllows: boolean;
+  /** Set when the visitor's country is why (DECISIONS 315). */
+  countryStop?: CountryStop | null;
   pool: 'unknown' | 'none' | 'empty' | 'ok';
   /** Live reserves in swap order (in, out); null until read. */
   reserves: { in: bigint; out: bigint } | null;
@@ -177,7 +180,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   if (c.connection === 'wrong-network') return result(idle('wrongNetwork', 'conn.wrongNetwork'));
   if (c.signingIssue) return result(block('signing', c.signingIssue, null));
   if (!c.swapCapability) return result(block('capability', 'swap.unavailable.main', 'swap.unavailable.second'));
-  if (!c.statusAllows) return result(block('status', 'status.paused.main', 'status.paused.second'));
+  if (!c.statusAllows) return result(block('status', countryKey(c.countryStop, 'status.country.swap') ?? 'status.paused.main', c.countryStop ? 'status.country.second' : 'status.paused.second'));
   if (c.pool === 'unknown') return result(idle('poolUnknown', 'swap.quoting'));
   if (c.pool !== 'ok') return result(block('noPool', 'err.noPool.main', 'err.noPool.second'));
   if (!c.protection.valid) return result(block('protection', 'protection.invalid', null));

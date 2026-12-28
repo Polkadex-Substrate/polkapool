@@ -26,6 +26,7 @@ import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
 import { legInBlock, supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
+import type { CountryStop } from '../../core/status/statusFile.ts';
 import { planUsdt, trialRefusal } from '../../core/trial.ts';
 import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
 import { readFeePaid, readSwapExecuted, type SwapWant } from '../../chain/events.ts';
@@ -52,6 +53,8 @@ export interface ControllerDeps {
   lookOnly?: boolean;
   approvalsAllowed: boolean;
   statusAllows(): boolean;
+  /** The visitor's country, when that is why statusAllows says no (DECISIONS 315). */
+  countryStop?(): CountryStop | null;
   hasRecentStatus?(): boolean;
   /** Calls back on every status answer, so the checks run again at once and never wait for the next block (issue 153). */
   onStatusChange?(cb: () => void): () => void;
@@ -853,7 +856,7 @@ export class SwapController {
       signingIssue: signing.ok ? null : signing.reason,
       swapCapability: this.d.session.capabilities().swap.ok && net.features.swap,
       connection: this.conn,
-      statusAllows: this.d.statusAllows(),
+      statusAllows: this.d.statusAllows(), countryStop: this.d.countryStop?.() ?? null,
       pool: this.pool,
       reserves,
       kind: f.kind, from: f.from, to: other(f.from),

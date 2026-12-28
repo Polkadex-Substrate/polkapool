@@ -1,6 +1,6 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { STATUS_MESSAGE_KEYS } from '../copy/en.ts';
-import { verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState, type VerifyParams } from '../core/status/statusFile.ts';
+import { isCountryCode, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState, type VerifyParams } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
 import { boundedText } from './boundedText.ts';
 import type { FloorStore } from './statusFloor.ts';
@@ -16,10 +16,16 @@ const MAX_STATUS_BYTES = 32_768;
 const MAX_FILE_CHARS = 32_768;
 const MAX_FLOOR_CHARS = 2 * MAX_FILE_CHARS + ',"conflict":'.length;
 
+/** The visitor's country as the Worker named it beside each fetched file (DECISIONS 315). Memory only, and gone with the file. */
+const visitorCountry = new WeakMap<object, string>();
+
 export async function fetchStatusFile(url: string, signal: AbortSignal): Promise<unknown> {
   const r = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
   if (!r.ok) throw new Error('status unavailable');
-  return JSON.parse(await boundedText(r, MAX_STATUS_BYTES, 'status'));
+  const file: unknown = JSON.parse(await boundedText(r, MAX_STATUS_BYTES, 'status'));
+  const country = r.headers.get('X-Visitor-Country');
+  if (isCountryCode(country) && typeof file === 'object' && file) visitorCountry.set(file, country);
+  return file;
 }
 
 export interface StatusClientDeps {
@@ -178,7 +184,10 @@ export class StatusClient {
         this.floor = (d ?? observed ?? this.decide(file, null, sigs)).floor;
         if (d?.next.kind === 'verified') this.lastRead = asked;
         this.mirror(sigs);
-        this.update(d?.next ?? { kind: 'unverified', reason: 'storage' });
+        const next: StatusState = d?.next ?? { kind: 'unverified', reason: 'storage' };
+        // Only a verified file blocks a country, and a verified file is an object.
+        this.update(next.kind === 'verified' && next.body.blockedCountries
+          ? { ...next, country: visitorCountry.get(file as object) ?? null } : next);
       } catch { if (active()) this.update({ kind: 'unverified', reason: 'unreachable' }); }
       finally {
         if (active()) {

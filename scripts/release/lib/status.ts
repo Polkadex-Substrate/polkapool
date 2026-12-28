@@ -24,6 +24,7 @@ import {
 import {
   FEATURES, parseStatusBody, statusMessageBytes, verifyStatus,
   type Feature, type NetworkId, type SigVerifier, type StatusBody, type StatusFile,
+  isCountryCode,
 } from '../../../src/core/status/statusFile.ts';
 import { COPY, STATUS_MESSAGE_KEYS } from '../../../src/copy/en.ts';
 
@@ -45,6 +46,7 @@ export interface StatusIntent {
   poolOpen: boolean;
   moveOpen: boolean;
   message: string | null; // suffix of a status.message.* copy key, e.g. "maintenance"
+  blockedCountries?: string[]; // two-letter codes; empty or absent: offered everywhere (DECISIONS 315)
 }
 
 export function messageSuffixes(): string[] {
@@ -58,7 +60,15 @@ function toUnixSeconds(v: unknown): number | null {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
-const INTENT_FIELDS = new Set(['network', 'sequence', 'issuedAt', 'swapsOpen', 'poolOpen', 'moveOpen', 'message']);
+const INTENT_FIELDS = new Set(['network', 'sequence', 'issuedAt', 'swapsOpen', 'poolOpen', 'moveOpen', 'message', 'blockedCountries']);
+const REGIONS = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+/** Names the list has for something other than a country: a switch for one of them would stop nobody. */
+const NO_COUNTRY = new Set(['AC', 'CP', 'CQ', 'DG', 'EA', 'EU', 'EZ', 'IC', 'QO', 'TA', 'UN', 'XA', 'XB', 'ZZ']);
+/** The country's name, or null for a code the host never sends: no country, or an old or second code (UK is GB). */
+export function countryName(code: unknown): string | null {
+  if (!isCountryCode(code) || NO_COUNTRY.has(code) || Intl.getCanonicalLocales(`und-${code}`)[0] !== `und-${code}`) return null;
+  return REGIONS.of(code) ?? null;
+}
 
 /** Strict parse of an intent file. Times are unix seconds or "YYYY-MM-DDTHH:MM[:SS]Z". */
 export function parseIntent(text: string): Result<StatusIntent> {
@@ -80,10 +90,14 @@ export function parseIntent(text: string): Result<StatusIntent> {
   if (r.message !== null && (typeof r.message !== 'string' || !messageSuffixes().includes(r.message))) {
     return fail(`message must be null or one of: ${messageSuffixes().join(', ')}`);
   }
+  const blocked = r.blockedCountries ?? [];
+  if (!Array.isArray(blocked) || blocked.some((c) => !countryName(c)) || new Set(blocked).size !== blocked.length) {
+    return fail('blockedCountries must be a list of two-letter country codes in capitals, each once, for example ["IN"]; leave it out for none');
+  }
   const intent: StatusIntent = {
     network: r.network, sequence: r.sequence, issuedAt,
     swapsOpen: r.swapsOpen as boolean, poolOpen: r.poolOpen as boolean, moveOpen: r.moveOpen as boolean,
-    message: r.message as string | null,
+    message: r.message as string | null, ...(blocked.length ? { blockedCountries: blocked as string[] } : {}),
   };
   return { ok: true, value: intent };
 }
@@ -107,6 +121,7 @@ export function bodyFromIntent(i: StatusIntent): string {
   const body: StatusBody = {
     v: 1, network: i.network, seq: i.sequence, issuedAt: i.issuedAt,
     mode, off, messageKey: i.message === null ? null : MESSAGE_PREFIX + i.message,
+    ...(i.blockedCountries?.length ? { blockedCountries: [...i.blockedCountries].sort() } : {}),
   };
   return JSON.stringify(body);
 }
@@ -126,6 +141,7 @@ export function describeBody(text: string): string[] {
     `swaps:      ${open(['swap'])}`,
     `pool adds:  ${open(['poolAdd'])}`,
     `moves:      ${open(['moveIn', 'moveOut'])}`,
+    `countries:  ${b.blockedCountries ? `NOT OFFERED IN: ${b.blockedCountries.map((c) => `${countryName(c) ?? 'no such country'} (${c})`).join(', ')}` : 'offered everywhere'}`,
     `message:    ${b.messageKey === null ? '(none)' : `${COPY[b.messageKey as keyof typeof COPY]} [${b.messageKey}]`}`,
     ...(b.minCommit ? [`minCommit:  ${b.minCommit}`] : []),
     `body sha256: ${sha256Hex(text)}`,
