@@ -75,6 +75,10 @@ describe('the release tools', () => {
     const r = parseIntent(intent({ blockedCountries }));
     expect(r.ok ? '' : r.error).toContain('blockedCountries');
   });
+  test('a signed code without a name is still shown to the signer', () => {
+    expect(describeBody(raw({ blockedCountries: ['AA', 'IN'] })).join('\n')).toContain('NOT OFFERED IN: no such country (AA), India (IN)');
+    expect(parseIntent(intent({ blockedCountries: ['AA'] })).ok).toBe(false);
+  });
   test('the live check judges the switches, not the place it runs in, and names the countries', () => {
     const v = statusView(state(['IN']) as never, ['in', 'out']);
     expect(v.refusals).toEqual([]); expect(v.line).toContain('not offered in: IN');
