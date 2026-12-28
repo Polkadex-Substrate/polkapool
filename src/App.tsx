@@ -4,6 +4,7 @@ import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, t
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusRouteHeading, routeFocus, skipToContent } from './ui/routeFocus.ts';
 import { trackStickyTop } from './ui/stickyTop.ts';
+import { SiteLinks } from './ui/SiteLinks.tsx';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
@@ -139,6 +140,7 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
             <path d="M14 3h7v7M21 3 10 14M10 3H3v18h18v-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </a>
+        <span className="footer-pages"><SiteLinks className="footer-explorer" /></span>
         <span>{t('shell.version', { version: build.version, commit: build.commit })}</span>
       </footer>
       {pathname !== '/feedback' && <FeedbackTray key={pathname} net={net} build={build} />}

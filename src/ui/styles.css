@@ -201,6 +201,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 .footer-explorer:hover { color: var(--text); }
 .footer-explorer svg { flex: none; }
+.footer-pages { display: flex; flex-wrap: wrap; justify-content: center; }
 
 .blocked { margin: 48px auto; max-width: 480px; padding: 16px; text-align: center; font-weight: 600; }
 
@@ -955,6 +956,8 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .feedback-sent { display: grid; gap: 1rem; justify-items: start; }
 .feedback-form .btn, .feedback-sent .btn { justify-self: start; }
 .help-feedback { margin: 1.25rem 0 0; }
+.help-pages { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; margin: 0; }
+.help-pages .link { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* The tab lives in the page gutter, below the wallet popover and review sheets. */
 .feedback-tab {
