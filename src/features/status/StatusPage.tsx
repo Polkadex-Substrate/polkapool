@@ -78,11 +78,13 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const connection = conn === 'connected' ? 'up' : conn === 'connecting' ? 'starting' : 'down';
   // The Swap and Pool pages' own checks decide, so this page is never kinder than their buttons.
   const ss = useSwapSnapshot(svc?.swap);
-  const swapGate = barred ? 'closed' : gateOf(on('swap'), !!ss, ss?.preflight.issues[0]?.code);
-  const addGate = barred ? 'closed' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);
   const priceBlocked = !!ps?.integrity?.block;
   const canWithdraw = !barred && !priceBlocked && gateOf(true, !!ps, ps?.remove.issues[0]?.code) === 'open';
-  // A verified file is refreshed periodically. While that read is in flight, keep the row in checking rather than claiming it is off.\n  const statusFresh = svc?.status ? svc.status.hasRecentStatus() : true;\n  const swapGate = barred ? 'closed' : !statusFresh ? 'wait' : gateOf(on('swap'), !!ss, ss?.preflight.issues[0]?.code);\n  const addGate = barred ? 'closed' : !statusFresh ? 'wait' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);\n  const swapsOn = swapGate !== 'closed' && connection !== 'down', addOn = addGate !== 'closed' && connection !== 'down';
+  // A verified file is refreshed periodically. While that read is in flight, keep the row in checking rather than claiming it is off.
+  const statusFresh = svc?.status ? svc.status.hasRecentStatus() : true;
+  const swapGate = barred ? 'closed' : !statusFresh ? 'wait' : gateOf(on('swap'), !!ss, ss?.preflight.issues[0]?.code);
+  const addGate = barred ? 'closed' : !statusFresh ? 'wait' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);
+  const swapsOn = swapGate !== 'closed' && connection !== 'down', addOn = addGate !== 'closed' && connection !== 'down';
   const direction = (feature: 'moveIn' | 'moveOut'): DirectionView => {
     const v = moveDirection(net, svc, feature);
     return barred && v.kind === 'open' ? { kind: 'paused', whyKey: 'status.dir.why.approvals' } : v;
