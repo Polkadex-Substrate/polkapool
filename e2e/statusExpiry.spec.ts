@@ -25,8 +25,8 @@ test('an open status page stays open a day later and keeps focus: a status file 
   await page.clock.fastForward(86_400_000);
   // No expiry: the file still counts at once. The jump also times out the connection, so the clock must run for it to come back.
   await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
-  // Advance the controlled clock through the refresh interval; resuming wall time does not run Playwright's paused timers.
-  await page.clock.fastForward(60_000);
+  // Advance through the reconnect and refresh windows in the project-local fake-chain clock.
+  await page.clock.fastForward(300_000);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(help).toBeFocused();
   await expect(page).toHaveURL(/#\/status$/);
