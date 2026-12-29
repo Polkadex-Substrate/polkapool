@@ -62,6 +62,8 @@ test('an unreadable outbound result can still link its known final position', ()
 });
 test.each([
   savedMove({ hash: HASH }),
+  savedMove({ hash: HASH, state: 'unreadable', sourceBlock: 0, commitment: null }),
+  savedMove({ hash: HASH, state: 'unreadable', sourceBlock: 9, commitment: null }),
   savedMove({ hash: HASH, state: 'source', commitment: null, finalSource }),
   savedMove({ hash: HASH, state: 'failed', ended: 'notSent', finalSource }),
   savedMove({ hash: HASH, network: 'other', finalSource }),
