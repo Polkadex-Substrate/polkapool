@@ -421,7 +421,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
 
   const priceWarning = () => document.querySelector<HTMLElement>('.swap-form .impact');
   test.each([
-    ['small', '10', null], ['noticeable', '130', 'impact'], ['very high', '450', 'impact impact-danger'],
+    ['small', '10', null], ['noticeable', '130', 'impact'], ['very high', '450', 'impact'], // amber at every level (docs/DESIGN.md)
   ])('a %s price change is said in a box above the button, before any wallet is connected', async (_name, amount, look) => {
     const user = userEvent.setup();
     const m = mount();
@@ -449,13 +449,13 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await connectFromTopBar(user);
     await user.type(screen.getByLabelText(/You pay/), '450');
     await settle(m.timers);
-    expect(priceWarning()!.className).toBe('impact impact-danger');
+    expect(priceWarning()!.className).toBe('impact');
     expect(cta(COPY['swap.cta.impactHigh']).getAttribute('aria-describedby')).toContain(priceWarning()!.id);
     // A new block asks for the price again: the box stays until the new figure is there, as the button does.
     const release = m.f.holdQuotes();
     await act(async () => { m.f.emitHead(11); await flush(); });
     expect(screen.getAllByText(COPY['value.updating']).length).toBeGreaterThan(0);
-    expect(priceWarning()!.className).toBe('impact impact-danger');
+    expect(priceWarning()!.className).toBe('impact');
     expect(cta(COPY['swap.cta.impactHigh']).getAttribute('aria-describedby')).toContain(priceWarning()!.id);
     await act(async () => { release(); await flush(); });
     await settle(m.timers);

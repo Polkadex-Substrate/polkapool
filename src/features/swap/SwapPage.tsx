@@ -395,7 +395,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
       </div>
 
       {/* Said before the button and before a wallet is connected, never only inside the details row. */}
-      {warned && <div id="swap-impact" aria-busy={s.quoteView === 'updating'} className={impactLevel === 'confirm' ? 'impact impact-danger' : 'impact'}>
+      {warned && <div id="swap-impact" aria-busy={s.quoteView === 'updating'} className="impact">
         <p className="warn">{t('swap.impactWarn', { x: percentText(q!.impactBps) })}</p>
       </div>}
 

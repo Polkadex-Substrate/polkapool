@@ -730,8 +730,6 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .note-warn { box-shadow: none; background: var(--warning-soft); color: var(--warning); border: 1px solid var(--warning-border); }
 .impact { margin: 12px 0; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--warning-border); background: var(--warning-soft); }
 .impact .warn { color: var(--warning); font-weight: 600; }
-.impact-danger { border-color: var(--danger-border); background: var(--danger-soft); }
-.impact-danger .warn { color: var(--danger); }
 .impact .field { grid-template-columns: minmax(0, 1fr); }
 .impact .field .input { min-width: 0; }
 .impact .field > span, .sheet .note-warn { container-type: inline-size; }
