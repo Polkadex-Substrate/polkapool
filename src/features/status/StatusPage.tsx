@@ -82,7 +82,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const addGate = barred ? 'closed' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);
   const priceBlocked = !!ps?.integrity?.block;
   const canWithdraw = !barred && !priceBlocked && gateOf(true, !!ps, ps?.remove.issues[0]?.code) === 'open';
-  const swapsOn = swapGate !== 'closed' && connection !== 'down', addOn = addGate !== 'closed' && connection !== 'down';
+  // A verified file is refreshed periodically. While that read is in flight, keep the row in checking rather than claiming it is off.\n  const statusFresh = svc?.status ? svc.status.hasRecentStatus() : true;\n  const swapGate = barred ? 'closed' : !statusFresh ? 'wait' : gateOf(on('swap'), !!ss, ss?.preflight.issues[0]?.code);\n  const addGate = barred ? 'closed' : !statusFresh ? 'wait' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);\n  const swapsOn = swapGate !== 'closed' && connection !== 'down', addOn = addGate !== 'closed' && connection !== 'down';
   const direction = (feature: 'moveIn' | 'moveOut'): DirectionView => {
     const v = moveDirection(net, svc, feature);
     return barred && v.kind === 'open' ? { kind: 'paused', whyKey: 'status.dir.why.approvals' } : v;
