@@ -1033,6 +1033,8 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 /* Keep secondary actions with the information needed to use them. */
 .task-group { background: var(--panel); padding: 12px 14px; border-radius: var(--radius-md); margin-block: 12px; }
 .task-group p { margin: 4px 0; }
+/* Keep the account line clear of the import result, including its bottom border. */
+.page-card > .backup + [role="status"]:not(:empty) + .muted.small { margin-top: 12px; }
 .backup .toolbar { margin-bottom: 6px; }
 .backup .btn { border-color: var(--border); }
 .faq .section-title, .real-app, .status-list + .section-title { margin-top: 24px; }

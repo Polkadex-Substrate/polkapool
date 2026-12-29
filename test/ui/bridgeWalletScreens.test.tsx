@@ -102,6 +102,14 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   expect(mm.request).not.toHaveBeenCalled();
   expect(screen.getByText(ETH2)).toBeTruthy();
   expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
+  const relink = screen.getByRole('button', { name: 'Ethereum linked. Link again' });
+  relink.focus();
+  await user.keyboard('{Enter}');
+  await screen.findByRole('listbox', { name: t('move.chooseEthereum') });
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(relink);
+  expect(screen.getByText(ETH2)).toBeTruthy();
+  expect(mm.request).not.toHaveBeenCalled();
   // The picker can also be closed without choosing.
   await user.click(screen.getByRole('button', { name: t('move.ethereumConnected') }));
   await user.click(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('button', { name: t('wallet.close') }));

@@ -278,6 +278,10 @@ test('verifying a completed incoming swap releases future routes', async () => {
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
   await user.click(button(t('move.across')));
   expect(guided('sell').disabled).toBe(true);
+  await screen.findByText(t('move.restoreSwap'));
+  expect(screen.queryByText(t('move.separate'))).toBeNull();
+  expect(screen.queryByText(t('route.buyApproval'))).toBeNull();
+  expect(screen.queryByText(t('move.arrivedForSwap'))).toBeNull();
   await user.click(await screen.findByRole('button', { name: t('move.checkSwap') }));
   await act(async () => { await flush(); });
   expect(m.services().move!.getSnapshot().recovered).toBe(10000000000000n);

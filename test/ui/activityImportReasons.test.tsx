@@ -42,7 +42,7 @@ test('1: a file over the limit says so, with the limit written as 2 MB, in the e
   const big = new File(['x'], 'a.json'); Object.defineProperty(big, 'size', { value: 2_000_001 });
   await pick(big);
   expect(status().textContent).toBe(t('activity.import.tooLarge', { size: '2 MB' }));
-  expect(status().textContent).toContain('2 MB'); expect(errorNote()).toBeTruthy(); untouched(f);
+  expect(status().textContent).toContain('2 MB'); expect(status().textContent).toContain('Choose'); expect(errorNote()).toBeTruthy(); untouched(f);
 });
 test('2: a file the browser cannot read is unreadable', async () => {
   const f = setup(); const file = new File(['{}'], 'a.json'); vi.spyOn(file, 'text').mockRejectedValue(new Error('denied'));
@@ -157,4 +157,18 @@ test('Activity counts rows retained after reconciling history saved by another t
   await pick(json([swap(0)]));
   expect(summary()).toEqual(['Added 0. Skipped 1.', '1 skipped because Activity history is full.']);
   expect(JSON.parse(f.storage.getItem(activityKey(TESTNET.id))!)).toHaveLength(500);
+});
+
+test('empty backup controls lead with Import and a failed file can be retried in place', async () => {
+  const f = setup();
+  const input = screen.getByLabelText(t('activity.import'));
+  expect(screen.queryByText(t('activity.exportScope'))).toBeNull();
+  expect(screen.queryByText(t('activity.exportRecovery'))).toBeNull();
+  expect(input.closest('.toolbar')!.firstElementChild).toBe(input.closest('label'));
+  await pick(json({ v: 2, network: 'elsewhere', activity: [], moves: [] }));
+  expect(status().textContent).toContain('Choose');
+  untouched(f);
+  await pick(json({ v: 2, network: TESTNET.id, activity: [], moves: [] }));
+  expect(status().textContent).toBe(t('activity.imported', { added: '0', skipped: '0' }));
+  expect(screen.getByLabelText(t('activity.import'))).toBe(input);
 });

@@ -193,6 +193,7 @@ export function ActivityPage() {
   // moves and all storage reads before making that claim.
   const historyLoaded = svc.activity.readable && svc.move?.historyReadable !== false;
   const complete = !movesPending && historyLoaded && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
+  const exportEmpty = records.length === 0 && moves.length === 0 && storedCount === 0 && asideCount === 0;
   const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && otherMoves.length === 0 && complete;
 
   const onExport = (): void => {
@@ -283,14 +284,16 @@ export function ActivityPage() {
       <p className="muted small">{t('activity.localOnly')}</p>
       <div className="task-group backup">
         <div className="toolbar">
-          <button type="button" className="btn btn-ghost btn-sm" aria-describedby="activity-export-scope activity-export-recovery" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0 && asideCount === 0}>{t('activity.export')}</button>
           <label className="btn btn-ghost btn-sm file">
             {t('activity.import')}
             <input ref={importInput} type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
+          <button type="button" className="btn btn-ghost btn-sm" aria-describedby={exportEmpty ? undefined : "activity-export-scope activity-export-recovery"} onClick={onExport} disabled={exportEmpty}>{t('activity.export')}</button>
         </div>
-      <p id="activity-export-scope" className="muted small">{t('activity.exportScope')}</p>
-      <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
+        {!exportEmpty && <>
+          <p id="activity-export-scope" className="muted small">{t('activity.exportScope')}</p>
+          <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
+        </>}
       </div>
       <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
         {reading ? <p className="note">{t('activity.importReading')}</p>
@@ -321,7 +324,7 @@ export function ActivityPage() {
           </div>
         </div>
       )}
-      <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty} />
+      <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty && !importFailed} />
     </section>
   );
 }
