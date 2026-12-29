@@ -298,7 +298,10 @@ test('13 status: the page left open for a day, a status file has no expiry', asy
   await nav(page, COPY['nav.help']).focus();
   await shoot(page, 13, 'status', 'open');
   await page.clock.fastForward(86_400_000);
-  await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
+  // No expiry: the file still counts at once. The jump also times out the connection, so the clock must run for it to come back.
+  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
+  await page.clock.resume();
+  await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(nav(page, COPY['nav.help'])).toBeFocused();
   await shoot(page, 13, 'status', 'a-day-later');
 });

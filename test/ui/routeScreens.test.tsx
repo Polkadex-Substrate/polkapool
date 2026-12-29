@@ -234,6 +234,8 @@ test.each([
 
 test.each([
   ['moveIn', 'buy', 'You cannot send tokens in this direction right now.'],
+  ['moveOut', 'sell', 'You cannot send tokens in this direction right now.'],
+  ['routeBuy', 'buy', 'You cannot pair this move with this swap right now.'],
   ['routeSell', 'sell', 'You cannot pair this move with this swap right now.'],
   ['swap', 'buy', 'You cannot swap on Polkadex right now.'],
 ] as const)('a closed %s step is explained on the affected choice', async (feature, route, reason) => {
