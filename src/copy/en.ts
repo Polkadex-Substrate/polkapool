@@ -443,7 +443,7 @@ export const COPY = Object.freeze({
   'network.connection.wrongNetwork': 'Wrong network',
   'network.connection.details': '{badge} {status}. {network}. View connection details.',
   'network.connection.details.short': '{badge} {status}. View connection details.',
-  'status.conn.connected': 'Connected to {endpoint}.',
+  'status.conn.connected': 'Connected',
   'placeholder.help': 'Find answers about fees, transfers and the {walletMin} wallet minimum.',
   'shell.notFound': 'This page does not exist.',
   'shell.backToSwap': 'Back to Swap',

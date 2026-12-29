@@ -68,39 +68,12 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   return (
     <section className="card page-card" aria-labelledby="status-title">
       <h1 id="status-title" className="card-title">{t('nav.status')}</h1>
-      <h2 className="section-title">{t('status.access')}</h2>
+      <h2 className="section-title">{t('status.available')}</h2>
       <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.connection')}</dt>
-          <dd><span><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</span></dd>
+          <dd><span><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey)}</span></dd>
         </div>
-        <div className="status-row">
-          <dt>{t('status.row.runtimeCheck')}</dt>
-          <dd><span role="status" aria-live="polite" aria-label={t('status.row.runtimeCheck')}><span className={`dot dot-${signingTone}`} aria-hidden="true" />{tKey(signingKey, {}, 'status.noMessage')}</span></dd>
-        </div>
-        <div className="status-row">
-          <dt>{t('status.row.endpoint')}</dt>
-          <dd className="mono">{svc?.session?.endpoint() ?? net.rpc.endpoints.join(', ')}</dd>
-        </div>
-        {svc?.connectionError && (
-          <div className="status-row">
-            <dt>{t('status.row.lastError')}</dt>
-            <dd>
-              <p className="status-error">{t(svc.connectionError.key)}</p>
-              <details className="details tech">
-                <summary>{t('status.error.details')}</summary>
-                <pre className="call">{svc.connectionError.detail}</pre>
-              </details>
-            </dd>
-          </div>
-        )}
-        <div className="status-row">
-          <dt>{t('status.row.checks')}</dt>
-          <dd>{t(net.rpc.crossCheck.length === 0 ? 'status.checks.single' : 'status.checks.cross')}</dd>
-        </div>
-      </dl>
-      <h2 className="section-title">{t('status.available')}</h2>
-      <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.newOps')}</dt>
           <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${open ? 'ok' : 'bad'}`} aria-hidden="true" />{t(open ? 'status.newOps.on' : 'status.newOps.off')}</dd>
@@ -135,6 +108,33 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
                 </>
               : tKey(file.reasonKey, {}, 'status.noMessage')}
           </dd>
+        </div>
+      </dl>
+      <h2 className="section-title">{t('status.access')}</h2>
+      <dl className="status-list">
+        <div className="status-row">
+          <dt>{t('status.row.runtimeCheck')}</dt>
+          <dd><span role="status" aria-live="polite" aria-label={t('status.row.runtimeCheck')}><span className={`dot dot-${signingTone}`} aria-hidden="true" />{tKey(signingKey, {}, 'status.noMessage')}</span></dd>
+        </div>
+        <div className="status-row">
+          <dt>{t('status.row.endpoint')}</dt>
+          <dd className="mono">{svc?.session?.endpoint() ?? net.rpc.endpoints.join(', ')}</dd>
+        </div>
+        {svc?.connectionError && (
+          <div className="status-row">
+            <dt>{t('status.row.lastError')}</dt>
+            <dd>
+              <p className="status-error">{t(svc.connectionError.key)}</p>
+              <details className="details tech">
+                <summary>{t('status.error.details')}</summary>
+                <pre className="call">{svc.connectionError.detail}</pre>
+              </details>
+            </dd>
+          </div>
+        )}
+        <div className="status-row">
+          <dt>{t('status.row.checks')}</dt>
+          <dd>{t(net.rpc.crossCheck.length === 0 ? 'status.checks.single' : 'status.checks.cross')}</dd>
         </div>
       </dl>
       <h2 className="section-title">{t('status.version')}</h2>
