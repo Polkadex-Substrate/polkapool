@@ -46,23 +46,51 @@ export function helpMoveOutKey(v: DirectionView): string {
   return 'help.moveOut.none';
 }
 
+/** Whether an operation can start: read and yes, read and no, or not read yet. */
+export type Gate = 'open' | 'closed' | 'wait';
+const WAIT = ['connecting', 'offline', 'wrongNetwork', 'poolUnknown'];
+const CLOSED = ['config', 'approvalsOff', 'signing', 'capability', 'status', 'noPool', 'emptyPool'];
+
+/**
+ * The gate of an operation from the check its own page runs before the amount (core/swap and core/pool preflight),
+ * so Status can never be kinder than the button. `code` is that check's first issue; undefined while the page's
+ * controller does not exist yet. Any other code is about what the visitor typed or chose.
+ */
+export function gateOf(switchedOn: boolean, exists: boolean, code: string | undefined): Gate {
+  if (!switchedOn || CLOSED.includes(code ?? '')) return 'closed';
+  return !exists || WAIT.includes(code ?? '') ? 'wait' : 'open';
+}
+
 /** What the first line of Status says. Every kind has its sentence in status.now.<kind>. */
-export type OverallKind = 'open' | 'some' | 'paused' | 'checking' | 'poolUnknown' | 'offline' | 'notSetUp' | 'unverified' | 'approvals' | 'country' | 'countryUnknown';
+export type OverallKind = 'open' | 'limited' | 'some' | 'someLimited' | 'paused' | 'pausedAll' | 'priceCheck' | 'checking' | 'poolUnknown' | 'offline'
+  | 'loadFailed' | 'notSetUp' | 'blocked' | 'unverified' | 'approvals' | 'country' | 'countryUnknown';
 export interface OverallView { kind: OverallKind; tone: 'ok' | 'wait' | 'bad'; off: Feature[] }
 export interface OverallInput {
+  /** False only in the look-only mainnet preview: with other bad settings the app does not open. */
+  configOk: boolean;
+  /** A part of the app itself did not load. */
+  loadFailed: boolean;
   connection: 'up' | 'starting' | 'down';
   status: StatusState;
   /** The last verified answer is recent enough to act on. */
   recent: boolean;
   /** Approvals on Polkadex: null while that is still being checked. */
   signing: boolean | null;
-  /** The runtime can swap. */
-  swapReady: boolean;
-  pool: PoolStatusView['kind'];
-  /** This build's flag and the status gate, for each operation. */
-  allowed: Record<Feature, boolean>;
+  /** The app's settings match the live network. */
+  settingsMatch: boolean;
+  /** A price check stops every swap and pool change. */
+  priceBlocked: boolean;
+  /** Only listed wallets may swap or add to the pool. */
+  trial: boolean;
+  swap: Gate;
+  poolAdd: Gate;
+  poolUnread: boolean;
+  canWithdraw: boolean;
   moveIn: DirectionKind;
   moveOut: DirectionKind;
+  /** The switches of the two guided routes themselves. */
+  routeBuy: boolean;
+  routeSell: boolean;
 }
 
 /**
@@ -71,26 +99,31 @@ export interface OverallInput {
  */
 export function overallView(i: OverallInput): OverallView {
   const say = (kind: OverallKind, tone: OverallView['tone'] = 'bad', off: Feature[] = []): OverallView => ({ kind, tone, off });
+  if (!i.configOk) return say('notSetUp');
+  if (i.loadFailed) return say('loadFailed');
   if (i.connection === 'down') return say('offline');
   if (i.connection === 'starting') return say('checking', 'wait');
   // A development build may run without status keys; then the gate answers yes and the parts below decide.
-  if (i.status.kind === 'unverified' && !i.allowed.swap) {
+  if (i.status.kind === 'unverified' && i.swap === 'closed') {
     return i.status.reason === 'notYetRead' ? say('checking', 'wait') : say(i.status.reason === 'noKeys' ? 'notSetUp' : 'unverified');
   }
   const stop = countryStop(i.status);
   if (stop) return say(stop === 'listed' ? 'country' : 'countryUnknown');
   if ((i.status.kind === 'verified' && !i.recent) || i.signing === null) return say('checking', 'wait');
   if (!i.signing) return say('approvals');
-  if (i.pool === 'loading' || i.moveIn === 'unknown' || i.moveOut === 'unknown') return say('checking', 'wait');
-  const own: Record<Feature, boolean> = {
-    ...i.allowed, swap: i.allowed.swap && i.swapReady && i.pool !== 'none', moveIn: i.moveIn === 'open', moveOut: i.moveOut === 'open',
-  };
+  if (!i.settingsMatch) return say('blocked');
+  if (i.swap === 'wait' || i.poolAdd === 'wait') return say(i.poolUnread ? 'poolUnknown' : 'checking', 'wait');
+  if (i.moveIn === 'unknown' || i.moveOut === 'unknown') return say('checking', 'wait');
+  const swap = i.swap === 'open', moveIn = i.moveIn === 'open', moveOut = i.moveOut === 'open';
+  if (i.priceBlocked && (swap || i.poolAdd === 'open')) return say('priceCheck');
   // A guided route is named only when its own switch is the reason, not when one of its steps already is.
-  if (!own.swap || !own.moveIn) own.routeBuy = true;
-  if (!own.swap || !own.moveOut) own.routeSell = true;
-  const off = FEATURES.filter((f) => !own[f]);
-  if (off.length === 0) return i.pool === 'unknown' ? say('poolUnknown', 'wait') : say('open', 'ok');
-  return off.length === 4 && !off.some((f) => f === 'routeBuy' || f === 'routeSell') ? say('paused') : say('some', 'bad', off);
+  const on: Record<Feature, boolean> = {
+    swap, poolAdd: i.poolAdd === 'open', moveIn, moveOut, routeBuy: i.routeBuy || !swap || !moveIn, routeSell: i.routeSell || !swap || !moveOut,
+  };
+  const off = FEATURES.filter((f) => !on[f]);
+  if (off.length === 0) return i.trial ? say('limited', 'wait') : say('open', 'ok');
+  if (!swap && !on.poolAdd && !moveIn && !moveOut) return say(i.canWithdraw ? 'paused' : 'pausedAll');
+  return say(i.trial ? 'someLimited' : 'some', 'bad', off);
 }
 
 export type FileView =

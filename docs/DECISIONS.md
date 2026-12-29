@@ -347,4 +347,4 @@ The decisions in force, in short form. Numbers never change. The full text with 
 317. **A high price change is said in a box above the Swap button, with or without a wallet.** The review still asks to confirm it.
 318. **The Swap button says "Connect your Polkadex wallet".** The CEO chose one word for wallets on 29 December 2026. It replaces "Link wallet" of 304 and stays at grade five.
 319. **Swapping with an Ethereum wallet offers two choices, Buy PDEX and Sell PDEX (#520).** They replace the From and To groups of 301, which offered four options for two journeys. The checks behind them are unchanged.
-320. **Status answers first, in one line (#522).** It says all is open only when every part was read and is open. Swaps and pool deposits have separate rows, because each has its own switch.
+320. **Status answers first, in one line (#522).** It says all is open only when every part was read and is open, and it asks the same checks as the Swap and Pool pages. Swaps and pool deposits have separate rows, because each has its own switch.

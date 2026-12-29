@@ -6,9 +6,10 @@ import { useAppServices } from '../../ui/AppServices.tsx';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
-import { fileView, overallView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
+import { fileView, gateOf, overallView, poolStatusView, type DirectionKind, type DirectionView } from '../../core/status/view.ts';
 import { moveDirection } from './direction.ts';
-import { FEATURES, type Feature } from '../../core/status/statusFile.ts';
+import type { Feature } from '../../core/status/statusFile.ts';
+import type { SwapController, SwapSnapshot } from '../swap/controller.ts';
 import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
 import { amountText, limitVars } from '../swap/format.ts';
 import { noSub } from '../../ui/noSub.ts';
@@ -22,7 +23,11 @@ const COUNTRY_NAMES = new Intl.DisplayNames(['en'], { type: 'region' });
 function usePoolSnapshot(c: PoolController | null | undefined): PoolSnapshot | null {
   return useSyncExternalStore(c?.subscribe ?? noSub, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
 }
-const DIRECTIONS = [['in', 'moveIn', 'status.row.moveIn'], ['out', 'moveOut', 'status.row.moveOut']] as const;
+/** The swap snapshot, or null before the swap controller exists. */
+function useSwapSnapshot(c: SwapController | null | undefined): SwapSnapshot | null {
+  return useSyncExternalStore(c?.subscribe ?? noSub, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
+}
+const DIRECTIONS = [['in', 'status.row.moveIn'], ['out', 'status.row.moveOut']] as const;
 const DOT: Record<DirectionKind, string> = { open: 'ok', paused: 'bad', unavailable: 'bad', unknown: 'wait' };
 
 export function StatusPage({ net, build, loadRelease }: { net: Readonly<PolkadexNetworkConfig>; build: BuildInfo; loadRelease?: ReleaseLoader }) {
@@ -58,24 +63,38 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
   const allows = (f: Feature): boolean => (svc?.status ? svc.status.allows(f) : statusGate(f, st, net));
   const on = (f: Feature): boolean => net.features[f === 'poolAdd' ? 'pool' : f] && allows(f);
-  const open = on('swap'), addOpen = on('poolAdd');
   const conn = svc?.conn ?? 'connecting';
   const connKey = svc?.sessionLoadFailed ? 'network.connection.offline' : connectionCopy(conn).status;
   // Words carry every state; the dot only repeats them (never colour alone).
   const poolView = poolStatusView({ pool: ps?.pool ?? 'unknown', state: ps?.state ?? null, headKnown: ps?.head != null });
   const file = fileView(st);
   const signing = conn === 'connected' ? svc?.capabilities?.signing : null;
-  const signingKey = !signing ? 'status.runtime.unknown' : signing.ok ? 'status.runtime.supported' : signing.reason;
+  // This copy of the app may be barred from approving whatever the network supports: the preview, or a shared link.
+  const barred = svc && !svc.configOk ? 'shell.previewClosed' : svc && !svc.approvalsAllowed ? 'shell.pathGateway' : null;
+  const signingKey = barred ?? (!signing ? 'status.runtime.unknown' : signing.ok ? 'status.runtime.supported' : signing.reason);
   const signingTone = signingKey === 'status.runtime.supported' ? 'ok'
     : signingKey === 'status.runtime.unknown' || signingKey === 'runtime.checking' ? 'wait' : 'bad';
   const connTone = conn === 'connected' ? 'ok' : conn === 'connecting' ? 'wait' : 'bad';
+  const connection = conn === 'connected' ? 'up' : conn === 'connecting' ? 'starting' : 'down';
+  // The Swap and Pool pages' own checks decide, so this page is never kinder than their buttons.
+  const ss = useSwapSnapshot(svc?.swap);
+  const swapGate = barred ? 'closed' : gateOf(on('swap'), !!ss, ss?.preflight.issues[0]?.code);
+  const addGate = barred ? 'closed' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);
+  const priceBlocked = !!ps?.integrity?.block;
+  const canWithdraw = !barred && !priceBlocked && gateOf(true, !!ps, ps?.remove.issues[0]?.code) === 'open';
+  const swapsOn = swapGate !== 'closed' && connection !== 'down', addOn = addGate !== 'closed' && connection !== 'down';
+  const direction = (feature: 'moveIn' | 'moveOut'): DirectionView => {
+    const v = moveDirection(net, svc, feature);
+    return barred && v.kind === 'open' ? { kind: 'paused', whyKey: 'status.dir.why.approvals' } : v;
+  };
+  const moves = { in: direction('moveIn'), out: direction('moveOut') };
   const now = overallView({
-    connection: svc?.sessionLoadFailed ? 'down' : conn === 'connected' ? 'up' : conn === 'connecting' ? 'starting' : 'down',
-    status: st, recent: svc?.status?.hasRecentStatus() ?? true,
-    signing: !signing || signingKey === 'runtime.checking' ? null : signing.ok && svc!.configOk && svc!.approvalsAllowed,
-    swapReady: svc?.capabilities?.swap.ok === true, pool: poolView.kind,
-    allowed: Object.fromEntries(FEATURES.map((f) => [f, on(f)])) as Record<Feature, boolean>,
-    moveIn: moveDirection(net, svc, 'moveIn').kind, moveOut: moveDirection(net, svc, 'moveOut').kind,
+    configOk: svc?.configOk ?? true, loadFailed: !!svc && (svc.sessionLoadFailed || (svc.hashLoadFailed && !svc.hash)),
+    connection, status: st, recent: svc?.status?.hasRecentStatus() ?? true,
+    signing: barred ? false : !signing || signingKey === 'runtime.checking' ? null : signing.ok,
+    settingsMatch: !ps?.selfCheckProblems?.length && !ss?.selfCheckProblems?.length,
+    priceBlocked, trial: net.trial !== null, swap: swapGate, poolAdd: addGate, poolUnread: poolView.kind === 'unknown', canWithdraw,
+    moveIn: moves.in.kind, moveOut: moves.out.kind, routeBuy: on('routeBuy'), routeSell: on('routeSell'),
   });
   return (
     <section className="card page-card" aria-labelledby="status-title">
@@ -93,11 +112,11 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
         </div>
         <div className="status-row">
           <dt>{t('status.row.newOps')}</dt>
-          <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${open ? 'ok' : 'bad'}`} aria-hidden="true" />{t(open ? 'status.newOps.on' : 'status.newOps.off')}</dd>
+          <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${swapsOn ? 'ok' : 'bad'}`} aria-hidden="true" />{t(swapsOn ? 'status.newOps.on' : 'status.newOps.off')}</dd>
         </div>
         <div className="status-row" data-row="poolAdd">
           <dt>{t('status.row.poolAdd')}</dt>
-          <dd><span className={`dot dot-${addOpen ? 'ok' : 'bad'}`} aria-hidden="true" />{t(addOpen ? 'status.poolAdd.on' : 'status.poolAdd.off')}</dd>
+          <dd><span className={`dot dot-${addOn ? 'ok' : 'bad'}`} aria-hidden="true" />{t(addOn ? 'status.poolAdd.on' : canWithdraw ? 'status.poolAdd.off' : 'status.poolAdd.offAll')}</dd>
         </div>
         <div className="status-row" data-row="pool">
           <dt>{t('status.row.pool')}</dt>
@@ -105,8 +124,8 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
             ? t('status.pool.exists', { pdex: amountText(net, poolView.reservePdex, 'PDEX', 'down'), usdt: amountText(net, poolView.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue', limitVars(net)) })
             : t(poolView.kind === 'loading' ? 'pool.depth.loading' : poolView.kind === 'none' ? 'value.none' : 'value.unknown')}</dd>
         </div>
-        {DIRECTIONS.map(([d, feature, rowKey]) => {
-          const v = moveDirection(net, svc, feature);
+        {DIRECTIONS.map(([d, rowKey]) => {
+          const v = moves[d];
           return (
             <div key={d} className="status-row" data-direction={d} data-state={v.kind}>
               <dt>{t(rowKey)}</dt>
