@@ -454,7 +454,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       aria-describedby={swapOpen ? undefined : swapId} onChange={(e) => choose(direction, asset, e.target.checked)} />
       {t('move.swapFirst', { asset: symbolOf(svc.net, other) })}</label>
   );
-  const buyArrived = route === 'buy' && (routeMove === 'delivered' || stage === 'localIn');
+  const buyArrived = stage === 'localIn' || (route === 'buy' && routeMove === 'delivered');
+  const freshSwap = stage === 'localIn' && !restoring && !journeyTx && c.allowsRoute('in');
   const guidance = <>
       {!buyArrived && <p className="muted move-intro">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro')}</p>}
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
@@ -469,8 +470,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         <li>{t('move.stepDelivery')}</li>
         {stage === 'localIn' && <li>{t('move.stepSwap')}</li>}
       </ol>}
-      {route === 'buy' ? !buyArrived && <p className="note">{t('route.buyRecovery')}</p>
-        : <p className="note">{t(sellMode ? 'move.sell.note' : 'move.separate', { token: routeNames.remote })}</p>}
+      {!buyArrived && <p className="note">{t(route === 'buy' ? 'route.buyRecovery' : sellMode ? 'move.sell.note' : 'move.separate', { token: routeNames.remote })}</p>}
   </>;
   return <>
     <section className="card move-card" aria-labelledby="move-title">
@@ -585,8 +585,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         }}>{t('move.continueSwap')}</button>}
       </>}
       {stage !== 'move' && <>
-        {!(buyArrived && restoring) && <p>{t(stage === 'localIn' ? 'move.arrivedForSwap' : 'move.swapThenMove')}</p>}
-        {buyArrived && !restoring && <p className="small">{t('route.buyApproval')}</p>}
+        {stage === 'localOut' && <p>{t('move.swapThenMove')}</p>}
+        {freshSwap && <>
+          <p>{t('move.arrivedForSwap')}</p>
+          <p className="small">{t('route.buyApproval')}</p>
+        </>}
         <button type="button" className="btn btn-secondary" onClick={() => { c.clearError(); setStage('move'); }}>{t('move.back')}</button>
         {restoring && s.checkpoint?.account && s.checkpoint.account !== s.account && <p className="note">{t('move.recovery.otherAccount', { address: shortAddress(s.checkpoint.account) })}</p>}
         {restoring && <><p>{t('move.restoreSwap')}</p><button type="button" ref={checkSwap} className="btn btn-secondary" disabled={s.busy || !s.checkpoint?.hash || s.checkpoint.account !== s.account} onClick={() => void c.checkPreviousSwap()}>{t('move.checkSwap')}</button></>}

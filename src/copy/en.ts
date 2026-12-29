@@ -356,7 +356,7 @@ export const COPY = Object.freeze({
   'route.sell': 'Sell {local} for {remote} on {chain}',
   'route.buyRecovery': 'If the swap cannot start, your tokens stay in your wallet on Polkadex.',
   'route.buyApproval': 'Approve the swap on its own. The price can still change.',
-  'route.buyIntro': 'Move {remote} from {chain} to {network}. Then swap it for {local}. You review each step on its own. You get a quote when you review the swap. The price can still change.',
+  'route.buyIntro': 'Move {remote} from {chain} to {network}. Then swap it for {local}. You approve each step on its own. You get a quote when you review the swap. The price can still change.',
   'route.sellIntro': 'Swap {local} for {remote} on {network}. Then move the {remote} to {chain}.',
   'route.tracker': 'Route progress',
   'route.leg.moveIn': 'Move {remote} from {chain} to {network}',
