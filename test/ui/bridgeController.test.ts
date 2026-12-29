@@ -610,3 +610,29 @@ describe('Ethereum wallet changes (M4)', () => {
     expect(f.c.getSnapshot().review).toBeNull(); f.c.stop();
   });
 });
+
+
+test('a finished outbound move without its source block gets one lookup for the explorer link', async () => {
+  const f = setup();
+  f.c.setForm({ direction: 'out' });
+  await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
+  const sent = f.handlers(); sent.onSentBlock!(12); sent.onTxHash!(TX);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  await f.c.poll();
+  vi.mocked(f.evm.delivered).mockResolvedValue(true);
+  await f.c.poll();
+  expect(f.c.getSnapshot().record?.state).toBe('delivered');
+  f.c.stop();
+
+  const key = 'polkapool:v2:polkadex-testnet:moves';
+  const saved = JSON.parse(f.storage.getItem(key)!) as Array<Record<string, unknown>>;
+  delete saved[0]!.finalSource;
+  f.storage.setItem(key, JSON.stringify(saved));
+  const resumed = new MoveController(f.deps);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  resumed.start();
+  await flush();
+  expect(f.chain.source).toHaveBeenCalled();
+  expect(resumed.getSnapshot().history[0]).toMatchObject({ state: 'delivered', finalSource: { hash: TX, block: 12 } });
+  resumed.stop();
+});
