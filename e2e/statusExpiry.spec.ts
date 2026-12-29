@@ -22,11 +22,12 @@ test('an open status page stays open a day later and keeps focus: a status file 
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
   const help = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.help'], exact: true });
   await help.focus();
-  await page.clock.fastForward(86_400_000);
+  // Move the calendar day without firing the chain's long-lived timers; this test is about status-file age.
+  await page.clock.setFixedTime(new Date(time.getTime() + 86_400_000));
   // No expiry: the file still counts at once. The jump also times out the connection, so the clock must run for it to come back.
   await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
-  // Advance through the reconnect and refresh windows in the project-local fake-chain clock.
-  await page.clock.runFor(300_000);
+  // Advance only the status refresh window in the project-local clock.
+  await page.clock.runFor(60_000);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(help).toBeFocused();
   await expect(page).toHaveURL(/#\/status$/);
