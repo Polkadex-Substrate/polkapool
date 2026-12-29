@@ -64,3 +64,23 @@ test('Status lists the countries by name', async () => {
   await open('/status', ['IN', 'US'], 'DE');
   expect(document.querySelector('[data-row="file"]')!.textContent).toContain('Not offered in: India, United States.');
 });
+
+test.each(['DE', 'IN', null])('Help names active country limits even when the visitor is %s', async (country) => {
+  await open('/help', ['IN'], country);
+  const item = screen.getByText('Country limits are on. Why?').closest('details')!;
+  expect(item.open).toBe(false);
+  expect(item.textContent).toContain('Check Status for the list.');
+  expect(item.textContent).toContain('If your country is on the list or we cannot check it');
+  expect(item.textContent).toContain('new swaps, pool deposits and moves');
+  expect(item.textContent).toContain('withdraw from the pool');
+  expect(item.textContent).toContain('track moves in Activity');
+});
+
+test('Help explains the country check without claiming limits when there is no list', async () => {
+  await open('/help', undefined, 'DE');
+  expect(screen.queryByText('Country limits are on. Why?')).toBeNull();
+  const item = screen.getByText('Why check my country?').closest('details')!;
+  expect(item.textContent).toContain('Cloudflare');
+  expect(item.textContent).toContain('This app does not save or log it.');
+  expect(item.textContent).toContain('only to this app');
+});

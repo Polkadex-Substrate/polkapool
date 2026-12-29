@@ -18,6 +18,7 @@ import { windowText } from '../bridge/windowText.ts';
 const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.realApp', 'help.realApp'],
   ['help.q.wallets', 'help.wallets'],
+  ['help.q.country', 'help.country'],
   ['help.q.minimum', 'help.minimum'],
   ['trade.swapGuide', 'trade.walletControl'],
   ['help.q.cancel', 'help.cancel'],
@@ -72,6 +73,7 @@ function paragraphs(q: CopyKey, a: CopyKey, net: Readonly<PolkadexNetworkConfig>
   if (q === 'trade.swapGuide') return [a, 'trade.guide.amount', 'trade.guide.review', 'trade.guide.approve'];
   if (q === 'help.q.poolShares') return [a, 'trade.guide.pool'];
   if (q === 'help.q.cancel') return [a, 'tx.cancelInWallet', 'help.approved'];
+  if (q === 'help.q.country') return [a, 'help.countryLimits'];
   if (q === 'help.q.wallets') return bridge ? [a, 'help.walletsMove'] : [a];
   if (q === 'help.q.usdtLeft') return [a, stateKey];
   if (q === 'help.q.usdtBack') return bridge ? [a, stateKey, ...(stateKey === 'help.moveOut.open' ? [] : ['help.usdtStays' as const])] : ['help.moveOut.none'];
@@ -100,6 +102,8 @@ function HelpContent({ net, build, loadRelease, target }: HelpProps & { target?:
     }
   }, [target]);
   const svc = useAppServices();
+  const status = svc?.status?.getSnapshot();
+  const countryLimits = status?.kind === 'verified' && status.body.blockedCountries;
   const stateKey = (net ? helpMoveOutKey(moveDirection(net, svc, 'moveOut')) : 'help.moveOut.none') as CopyKey;
   const base = answerVars(net);
   const vars = { ...base, direction: net?.bridge ? t('move.out', { network: net.label, chain: net.bridge.chainName }) : '' };
@@ -115,7 +119,7 @@ function HelpContent({ net, build, loadRelease, target }: HelpProps & { target?:
           {q === 'help.q.usdtLeft' && <h2 className="section-title">{t('help.networks')}</h2>}
           {q === 'help.q.support' && <h2 className="section-title">{t('help.supportTitle')}</h2>}
           <details className="faq-item" open={q === target}>
-            <summary ref={q === target ? answer : null}>{t(q, vars)}<ChevronIcon className="chev" /></summary>
+            <summary ref={q === target ? answer : null}>{t(q === 'help.q.country' && countryLimits ? 'help.q.countryActive' : q, vars)}<ChevronIcon className="chev" /></summary>
             {paragraphs(q, a, net, stateKey).map((key) => <p key={key}>{t(key, vars)}</p>)}
           </details>
           </Fragment>
