@@ -197,14 +197,18 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
 }
 
 /** firstBlock starts the search. Only a final read of the same reference can locate the transaction. */
+function validPosition(r: MoveRecord, block: unknown): number | undefined {
+  return count(block) && block > 0 && block >= r.firstBlock ? block : undefined;
+}
+
 function confirmedBlock(r: MoveRecord, pos: MoveRecord['finalSource']): number | undefined {
   if (!pos || pos.hash !== r.hash || r.form.direction !== 'out' || r.ended) return undefined;
   if (!['delivery', 'delivered', 'failed'].includes(r.state)) return undefined;
-  return count(pos.block) && pos.block > 0 && pos.block >= r.firstBlock ? pos.block : undefined;
+  return validPosition(r, pos.block);
 }
 
 export function finalMoveBlock(r: MoveRecord): number | undefined {
-  return r.state === 'unreadable' ? r.sourceBlock : confirmedBlock(r, r.finalSource);
+  return r.state === 'unreadable' ? validPosition(r, r.sourceBlock) : confirmedBlock(r, r.finalSource);
 }
 
 export function encodeMoves(records: readonly MoveRecord[]): string {
