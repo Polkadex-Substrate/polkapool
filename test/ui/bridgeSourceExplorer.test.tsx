@@ -45,3 +45,36 @@ test('outbound sources stay unlinked when no Polkadex template is configured', (
 test('incoming sources stay unlinked when bridge configuration is absent', () => {
   setup({ ...TESTNET, bridge: null }, incoming()); expect(screen.queryByRole('link')).toBeNull();
 });
+
+const byBlock = { ...TESTNET, explorer: { ...TESTNET.explorer, extrinsicUrl: 'https://explorer.example/tx/{block}/{hash}' } };
+const walletLink = { name: 'Check the reference from the wallet you used' };
+const finalSource = { hash: HASH, block: 12 };
+
+test.each(['delivery', 'delivered', 'failed'] as const)('outbound %s links the wallet hash at its final block', state => {
+  const p = setup(byBlock, savedMove({ hash: HASH, state, finalSource }));
+  expect(screen.getByRole('link', walletLink).getAttribute('href')).toBe(`https://explorer.example/tx/12/${HASH}`);
+  expect(screen.getByText(HASH)).toBeTruthy();
+  expect(p.poll).not.toHaveBeenCalled();
+});
+test('an unreadable outbound result can still link its known final position', () => {
+  setup(byBlock, savedMove({ hash: HASH, state: 'unreadable', sourceBlock: 13, commitment: null }));
+  expect(screen.getByRole('link', walletLink).getAttribute('href')).toBe(`https://explorer.example/tx/13/${HASH}`);
+});
+test.each([
+  savedMove({ hash: HASH }),
+  savedMove({ hash: HASH, state: 'unreadable', sourceBlock: 0, commitment: null }),
+  savedMove({ hash: HASH, state: 'unreadable', sourceBlock: 9, commitment: null }),
+  savedMove({ hash: HASH, state: 'source', commitment: null, finalSource }),
+  savedMove({ hash: HASH, state: 'failed', ended: 'notSent', finalSource }),
+  savedMove({ hash: HASH, network: 'other', finalSource }),
+  savedMove({ hash: HASH, finalSource: { ...finalSource, hash: `0x${'12'.repeat(32)}` } }),
+  savedMove({ hash: HASH, finalSource, route: { ...savedMove().route, contract: ETH } }),
+])('outbound #%# keeps the reference without an unverified block link', row => {
+  setup(byBlock, row);
+  expect(screen.queryByRole('link', walletLink)).toBeNull();
+  expect(screen.getByText(HASH)).toBeTruthy();
+});
+test('a known final block cannot enable links on the shipped testnet', () => {
+  setup(TESTNET, savedMove({ hash: HASH, finalSource }));
+  expect(screen.queryByRole('link', walletLink)).toBeNull();
+});
