@@ -134,6 +134,8 @@ for (const [width, scale] of routeSizes) {
     await expect(sell).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.evaluate(() => document.fonts.ready);
+    await choices.locator('legend').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expectUncovered(choices.locator('legend'));
     for (const [index, field] of (await choices.locator('label').all()).entries()) {
       // Centre each choice in the space below the sticky header.
       const header = await page.getByRole('banner').evaluate(el => el.getBoundingClientRect().height);

@@ -29,7 +29,7 @@ test('the Swap screen names both routes; without the move capability they are di
   expect(screen.getByLabelText(/You pay/)).toBeTruthy();
 });
 
-test('guided balances follow their flags and need a configured bridge', async () => {
+test('guided choices follow their flags and need a configured bridge', async () => {
   const m = mountApp({ net: { ...TESTNET, features: { ...TESTNET.features, routeBuy: false } } }); await settle(m);
   expect(guided('buy').disabled).toBe(true); expect(guided('sell').disabled).toBe(false);
   cleanup();
@@ -251,7 +251,8 @@ test.each([
   }
 });
 
-test('no approvals on Polkadex: both choices say that, not that the pair is closed', async () => {
+test('no approvals on Polkadex: both choices say that, also when a pair is closed too', async () => {
+  vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== 'moveIn');
   const m = mountApp({ capabilities: { signing: { ok: false, reason: 'runtime.approvalsUnavailable' } } }); await settle(m);
   for (const route of ['buy', 'sell'] as const) {
     expect(guided(route).disabled).toBe(true);

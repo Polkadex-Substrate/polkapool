@@ -48,6 +48,11 @@ const guidedPairs = [
   { route: 'sell', from: localPdex, to: remoteUsdt },
 ] as const;
 
+const guidedCopy = {
+  buy: { name: 'route.buyName', line: 'route.buyLine' },
+  sell: { name: 'route.sellName', line: 'route.sellLine' },
+} as const;
+
 function guidedChoice(svc: AppServicesValue, pair: typeof guidedPairs[number]) {
   const gates = { ...svc.moveGate, swap: svc.net.features.swap && svc.capabilities?.swap.ok === true && svc.statusAllows() };
   return planPair(pair.from, pair.to, gates);
@@ -76,7 +81,8 @@ export function SwapPage() {
   const bridge = svc?.net.bridge;
   const choices = svc && bridge ? guidedPairs.map(pair => {
     const { route } = pair;
-    const names = { local: symbolOf(svc.net, 'PDEX'), remote: symbolOf(svc.net, 'USDT'), network: svc.net.label, chain: bridge.chainName };
+    const [local, remote] = pair.from.network === 'local' ? [pair.from, pair.to] : [pair.to, pair.from];
+    const names = { local: symbolOf(svc.net, local.asset), remote: symbolOf(svc.net, remote.asset), network: svc.net.label, chain: bridge.chainName };
     const plan = guidedChoice(svc, pair);
     const held = !!move && !move.canChooseRoute(route);
     const reason = 'blocked' in plan ? plan.blocked : null;
@@ -88,7 +94,7 @@ export function SwapPage() {
     };
     // Without approvals every route is closed, whatever the pair itself says.
     const closed = svc.capabilities?.signing.ok !== true ? 'move.noSigning' as const : reason && pairReasons[reason];
-    return { route, name: t(`route.${route}Name`, names), line: t(`route.${route}Line`, names), held, reason, closed, choose };
+    return { route, name: t(guidedCopy[route].name, names), line: t(guidedCopy[route].line, names), held, reason, closed, choose };
   }) : [];
   // FR-W2: the Move screen, its controller and the Ethereum code load only when this screen is opened.
   const loadMove = svc?.loadMove;
