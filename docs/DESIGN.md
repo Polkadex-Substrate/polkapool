@@ -75,6 +75,10 @@ Give the actual number, such as the fee or time remaining.
 
 ## Reviewing a change
 
+`npm run guards` stops the clear breaks of [the UX rules](UX-RULES.md) in new lines
+(`scripts/ux-check.mjs`). It only reports until the date in
+`scripts/ux-check.config.mjs`. The steps below cover what it cannot see.
+
 1. Run `npx --no-install vitest run test/guards/colourRoles.test.ts test/guards/primaryActionContrast.test.ts`.
    The text tokens must reach 4.5 to 1 on `--surface` #12121A. Keep the
    action label readable in resting, hover and disabled states.
