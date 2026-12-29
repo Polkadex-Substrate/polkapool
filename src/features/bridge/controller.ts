@@ -595,7 +595,12 @@ export class MoveController {
       const { sourceBlock: _, ...proven } = next;
       return proven;
     }
-    if (finalMove(stored)) return stored;
+    if (finalMove(stored)) {
+      // A one-shot explorer repair may add only the authenticated source position.
+      // Finished state, amounts and all other receipt facts remain immutable.
+      if (!stored.finalSource && next.finalSource?.hash === stored.hash) return { ...stored, finalSource: next.finalSource };
+      return stored;
+    }
     // "Never sent" is no proof against a known delivery reference (review S2 L1, DECISIONS 211).
     if (next.state === 'failed') return next.ended === 'notSent' && stored.commitment ? stored : next;
     return STAGE[next.state] >= STAGE[stored.state] ? next : stored;
