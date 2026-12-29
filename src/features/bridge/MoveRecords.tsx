@@ -13,7 +13,7 @@ import { symbolOf } from '../swap/format.ts';
 import type { MoveCheckResult, MoveController, MoveRecord } from './controller.ts';
 import { deliveryWindowElapsed } from './shared.ts';
 import { windowText } from './windowText.ts';
-import { finalMove, pinMismatch, validMoveWindow } from './history.ts';
+import { finalMove, finalMoveBlock, pinMismatch, validMoveWindow } from './history.ts';
 import { noDeliveryDeadline } from '../../config/networks.ts';
 import { walletToken } from '../../config/bridge.ts';
 import { AddressLine } from './AddressLine.tsx';
@@ -138,7 +138,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   const sourceUrl = r.hash && isTxReference(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
-      : polkadexTxUrl(svc.net, r.hash)
+      : foreign || r.network !== svc.net.genesisHash ? null : polkadexTxUrl(svc.net, r.hash, finalMoveBlock(r))
     : null;
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
   // A saved window of 0 is no timeout (runtime 394 testnet): no expiry and no refund path; say what to do instead.

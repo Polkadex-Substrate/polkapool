@@ -188,7 +188,23 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
     ...(r.evmNonce ? { evmNonce: { nonce: r.evmNonce.nonce, since: r.evmNonce.since } } : {}),
     ...(r.replacement ? { replacement: { original: r.replacement.original, by: r.replacement.by } } : {}),
   };
+  // Imports must prove the reference again. Ignore bad link data without dropping the move.
+  if (own && clean.hash && r.finalSource) {
+    const block = confirmedBlock(clean, r.finalSource);
+    if (block !== undefined) clean.finalSource = { hash: clean.hash, block };
+  }
   return clean;
+}
+
+/** firstBlock starts the search. Only a final read of the same reference can locate the transaction. */
+function confirmedBlock(r: MoveRecord, pos: MoveRecord['finalSource']): number | undefined {
+  if (!pos || pos.hash !== r.hash || r.form.direction !== 'out' || r.ended) return undefined;
+  if (!['delivery', 'delivered', 'failed'].includes(r.state)) return undefined;
+  return count(pos.block) && pos.block > 0 && pos.block >= r.firstBlock ? pos.block : undefined;
+}
+
+export function finalMoveBlock(r: MoveRecord): number | undefined {
+  return r.state === 'unreadable' ? r.sourceBlock : confirmedBlock(r, r.finalSource);
 }
 
 export function encodeMoves(records: readonly MoveRecord[]): string {

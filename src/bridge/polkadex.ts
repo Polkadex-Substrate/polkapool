@@ -26,6 +26,7 @@ export interface SellPlan { swap: SwapPlan; move: MovePlan }
 export interface SourceResult {
   /**
    * expired: every block of the sending window is final and none holds it, so nothing was sent (audit MON-9).
+   * sent and failed: block is the finalized position of the matching call and sender.
    * unreadable: in final block `block`, but its result or delivery reference could not be read (audit MON-12).
    */
   state: 'pending' | 'failed' | 'sent' | 'expired' | 'unreadable'; commitment?: string; block?: number;
@@ -213,9 +214,9 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         }
         const events = all.filter((e) => e.index === i).map((e) => e.record);
         const outcome = outcomeFromEvents(events, a.registry).outcome;
-        if (outcome.ok === false) return { state: 'failed' };
+        if (outcome.ok === false) return { state: 'failed', block: n };
         const commitment = tokenSent(events);
-        if (outcome.ok === true && commitment) return { state: 'sent', commitment, ...(withSwap ? sellFacts(events, sender, net) : {}) };
+        if (outcome.ok === true && commitment) return { state: 'sent', block: n, commitment, ...(withSwap ? sellFacts(events, sender, net) : {}) };
         // Audit MON-12: final, but no readable result or reference. A read error gets a bounded
         // wait (one sending window of final blocks); after it the answer is what can be shown.
         return final > n + net.limits.mortalityBlocks ? { state: 'unreadable', block: n } : { state: 'pending' };

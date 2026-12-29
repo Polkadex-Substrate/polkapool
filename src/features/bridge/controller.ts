@@ -95,6 +95,8 @@ export interface MoveRecord {
   ended?: 'notSent' | 'cancelled';
   /** With state 'unreadable' only: the final Polkadex block that holds the sending transaction (audit MON-12). */
   sourceBlock?: number;
+  /** Final Polkadex inclusion for explorer links. Separate from the unreadable-only recovery field. */
+  finalSource?: { hash: string; block: number };
   /**
    * The reference was typed in by the person and verified (audit UI-2,
    * DECISIONS 204); it can be changed until the sending network confirms.
@@ -608,6 +610,11 @@ export class MoveController {
         if (next.state === 'source') await this.followNonce(next);
       } else {
         const result = await this.d.session.bridge!.source(r.hash!, r.firstBlock, r.callHex, r.sender, !!r.sell);
+        // A recheck must not pair an earlier block with a different wallet reference.
+        delete next.finalSource;
+        if ((result.state === 'sent' || result.state === 'failed') && result.block !== undefined) {
+          next.finalSource = { hash: r.hash!, block: result.block };
+        }
         if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
         else if (result.state === 'failed') next.state = 'failed';
         else if (result.state === 'expired') { next.state = 'failed'; next.ended = 'notSent'; }
