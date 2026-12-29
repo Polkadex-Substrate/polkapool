@@ -43,6 +43,8 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
   expect(await screen.findByRole('heading', { name: guidedTitle.buy })).toBeTruthy();
   expect(screen.getByText('Move tUSDT from Sepolia to Polkadex testnet. Then swap it for PDEX. You review each step on its own. You get a quote when you review the swap. The price can still change.')).toBeTruthy();
+  expect(screen.queryByText(t('move.separate'))).toBeNull();
+  expect(screen.getByText('If the swap cannot start, your tokens stay in your wallet on Polkadex.')).toBeTruthy();
   expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(/^To (Sepolia|Polkadex testnet)$/)).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   await connectPolkadex(user);
@@ -56,7 +58,11 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   // Delivered: a finished move offers no further check (audit UI-13).
   expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'active')]);
+  expect(screen.queryByText(/You approve the move|Move tUSDT from Sepolia to Polkadex testnet\. Then/)).toBeNull();
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect(screen.getByText(t('move.arrivedForSwap'))).toBeTruthy();
+  expect(screen.getByText('Approve the swap on its own. The price can still change.')).toBeTruthy();
+  expect(screen.queryByText(/You approve the move|Move tUSDT from Sepolia to Polkadex testnet\. Then/)).toBeNull();
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');
   await act(async () => { m.timers.runAll(); await flush(); });
   await user.click(screen.getByRole('button', { name: t('swap.review') }));
