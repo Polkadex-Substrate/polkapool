@@ -28,13 +28,15 @@ export function routeLegs(i: RouteInput): Leg[] {
 }
 
 const ENDED = ['failed', 'rejected', 'invalid', 'dropped'];
+/** A swap that is over without an exchange: a new one can be prepared. */
+export const swapEnded = (txState: string): boolean => ENDED.includes(txState);
 /**
  * The route's swap from the saved checkpoint: the live transaction when it is
  * the checkpoint's, else what the read-only check of the saved swap found.
  */
 export function swapLegOf(i: { checkpointId: string | null; txId: string | null; txState: string | null; checkpointFailed: boolean; recovered: boolean }): SwapLeg {
   if (i.checkpointId === null) return 'none';
-  if (i.txId === i.checkpointId) return i.txState === 'finalized' ? 'done' : ENDED.includes(i.txState!) ? 'failed' : 'pending';
+  if (i.txId === i.checkpointId) return i.txState === 'finalized' ? 'done' : swapEnded(i.txState!) ? 'failed' : 'pending';
   return i.checkpointFailed ? 'failed' : i.recovered ? 'done' : 'pending';
 }
 

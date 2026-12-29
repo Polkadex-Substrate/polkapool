@@ -118,7 +118,7 @@ test('while waiting for a wallet, explain the missing quote without sending a re
   act(() => c.disconnectEvm());
   enter('1');
   await tick();
-  expect(screen.getByText('Link your wallet to check the fees.')).toBeTruthy();
+  expect(screen.getByText('Connect your wallet to check the fees.')).toBeTruthy();
   expect(quote).not.toHaveBeenCalled();
 });
 

@@ -161,6 +161,8 @@ export function ActivityPage() {
   }), [router, endRead]);
 
   const account = w?.selected?.address ?? null;
+  // The message stays, it is about the file. Only the empty state belongs to the account shown.
+  useLayoutEffect(() => { setImportFailed(false); }, [account]);
   const hash = svc?.hash ?? null;
   // Memoised so the two effects below run when the history changes, not on every render (UI-18 4.3).
   const list = useMemo(() => (account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty), [records, account, hash]);

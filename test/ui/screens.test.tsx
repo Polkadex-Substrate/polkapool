@@ -421,8 +421,8 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
 
   const priceWarning = () => document.querySelector<HTMLElement>('.swap-form .impact');
   test.each([
-    ['small', '10', null, ''], ['noticeable', '60', '5.', 'impact'], ['very high', '450', '3', 'impact impact-danger'],
-  ])('a %s price change is said in a box above the button, before any wallet is connected', async (_name, amount, starts, look) => {
+    ['small', '10', null], ['noticeable', '130', 'impact'], ['very high', '450', 'impact impact-danger'],
+  ])('a %s price change is said in a box above the button, before any wallet is connected', async (_name, amount, look) => {
     const user = userEvent.setup();
     const m = mount();
     await settle();
@@ -430,7 +430,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await user.type(screen.getByLabelText(/You pay/), amount);
     await settle(m.timers);
     const box = priceWarning();
-    if (starts === null) { expect(box).toBeNull(); return; }
+    if (look === null) { expect(box).toBeNull(); return; }
     expect(box!.className).toBe(look);
     expect(box!.textContent).toMatch(/^This trade changes the price by \d+\.\d+%\. Check the amount\.$/);
     expect(box!.closest('details')).toBeNull();
