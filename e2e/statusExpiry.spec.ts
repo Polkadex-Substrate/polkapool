@@ -23,7 +23,10 @@ test('an open status page stays open a day later and keeps focus: a status file 
   const help = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.help'], exact: true });
   await help.focus();
   await page.clock.fastForward(86_400_000);
-  await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
+  // No expiry: the file still counts at once. The jump also times out the connection, so the clock must run for it to come back.
+  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
+  await page.clock.resume();
+  await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(help).toBeFocused();
   await expect(page).toHaveURL(/#\/status$/);
 });

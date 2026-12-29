@@ -6,9 +6,9 @@ import { useAppServices } from '../../ui/AppServices.tsx';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
-import { fileView, gateOf, overallView, poolStatusView, type DirectionKind, type DirectionView } from '../../core/status/view.ts';
+import { fileView, gateOf, overallView, poolStatusView, type DirectionKind, type DirectionView, type Gate } from '../../core/status/view.ts';
 import { moveDirection } from './direction.ts';
-import type { Feature } from '../../core/status/statusFile.ts';
+import { mayStart, type Feature } from '../../core/status/statusFile.ts';
 import type { SwapController, SwapSnapshot } from '../swap/controller.ts';
 import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
 import { amountText, limitVars } from '../swap/format.ts';
@@ -78,13 +78,15 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const connection = conn === 'connected' ? 'up' : conn === 'connecting' ? 'starting' : 'down';
   // The Swap and Pool pages' own checks decide, so this page is never kinder than their buttons.
   const ss = useSwapSnapshot(svc?.swap);
+  const swapGate = barred ? 'closed' : gateOf(on('swap'), !!ss, ss?.preflight.issues[0]?.code);
+  const addGate = barred ? 'closed' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);
   const priceBlocked = !!ps?.integrity?.block;
   const canWithdraw = !barred && !priceBlocked && gateOf(true, !!ps, ps?.remove.issues[0]?.code) === 'open';
-  // A verified file is refreshed periodically. While that read is in flight, keep the row in checking rather than claiming it is off.
-  const refreshing = st.kind === 'verified' && !(svc?.status ? svc.status.hasRecentStatus() : true);
-  const swapGate = barred ? 'closed' : refreshing ? 'wait' : gateOf(on('swap'), !!ss, ss?.preflight.issues[0]?.code);
-  const addGate = barred ? 'closed' : refreshing ? 'wait' : gateOf(on('poolAdd'), !!ps, ps?.add.issues[0]?.code);
-  const swapsOn = swapGate !== 'closed' && connection !== 'down', addOn = addGate !== 'closed' && connection !== 'down';
+  // Between two reads of a file that allows it, the button waits: that is "checking", not "off". Never "on".
+  const recent = svc?.status?.hasRecentStatus() ?? true;
+  const rowOf = (f: Feature, gate: Gate): 'ok' | 'wait' | 'bad' => connection === 'down' || barred ? 'bad'
+    : !recent && mayStart(f, st) ? 'wait' : gate === 'closed' ? 'bad' : 'ok';
+  const swapRow = rowOf('swap', swapGate), addRow = rowOf('poolAdd', addGate);
   const direction = (feature: 'moveIn' | 'moveOut'): DirectionView => {
     const v = moveDirection(net, svc, feature);
     return barred && v.kind === 'open' ? { kind: 'paused', whyKey: 'status.dir.why.approvals' } : v;
@@ -92,7 +94,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const moves = { in: direction('moveIn'), out: direction('moveOut') };
   const now = overallView({
     configOk: svc?.configOk ?? true, loadFailed: !!svc && (svc.sessionLoadFailed || (svc.hashLoadFailed && !svc.hash)),
-    connection, status: st, recent: svc?.status?.hasRecentStatus() ?? true,
+    connection, status: st, recent,
     signing: barred ? false : !signing || signingKey === 'runtime.checking' ? null : signing.ok,
     settingsMatch: !ps?.selfCheckProblems?.length && !ss?.selfCheckProblems?.length,
     priceBlocked, trial: net.trial !== null, swap: swapGate, poolAdd: addGate, poolUnread: poolView.kind === 'unknown', canWithdraw,
@@ -114,11 +116,11 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
         </div>
         <div className="status-row">
           <dt>{t('status.row.newOps')}</dt>
-          <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${swapsOn ? 'ok' : 'bad'}`} aria-hidden="true" />{t(swapsOn ? 'status.newOps.on' : 'status.newOps.off')}</dd>
+          <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${swapRow}`} aria-hidden="true" />{t(swapRow === 'ok' ? 'status.newOps.on' : swapRow === 'wait' ? 'status.newOps.checking' : 'status.newOps.off')}</dd>
         </div>
         <div className="status-row" data-row="poolAdd">
           <dt>{t('status.row.poolAdd')}</dt>
-          <dd><span className={`dot dot-${addOn ? 'ok' : 'bad'}`} aria-hidden="true" />{t(addOn ? 'status.poolAdd.on' : canWithdraw ? 'status.poolAdd.off' : 'status.poolAdd.offAll')}</dd>
+          <dd><span className={`dot dot-${addRow}`} aria-hidden="true" />{t(addRow === 'ok' ? 'status.poolAdd.on' : addRow === 'wait' ? 'status.newOps.checking' : canWithdraw ? 'status.poolAdd.off' : 'status.poolAdd.offAll')}</dd>
         </div>
         <div className="status-row" data-row="pool">
           <dt>{t('status.row.pool')}</dt>

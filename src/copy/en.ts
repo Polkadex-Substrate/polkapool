@@ -524,6 +524,7 @@ export const COPY = Object.freeze({
   'shell.configBlocked': 'This app’s settings do not match the network, so it is switched off. Nothing here can be used until this is fixed.',
   'status.newOps.on': 'New swaps are on.',
   'status.newOps.off': 'New swaps are off.',
+  'status.newOps.checking': 'We are checking.',
   'status.poolAdd.on': 'You can add to the pool.',
   'status.poolAdd.off': 'You cannot add to the pool right now. You can still withdraw.',
   'status.poolAdd.offAll': 'You cannot add to the pool right now.',
