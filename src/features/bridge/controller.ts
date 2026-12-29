@@ -534,7 +534,10 @@ export class MoveController {
     this.offRuntime = this.d.session.onRuntimeChange(() => { this.version++; this.update({ review: null, error: 'move.changed' }); });
     void this.poll();
     // The active move is read by the regular check above; the reload pass reads the rest.
-    this.sweep(this.s.unchecked.filter((id) => id !== this.s.record?.id));
+    // A finished outbound row may have been saved before the explorer's block-aware link was introduced.
+    // Read that source once as well; it changes only the link position, never the move result.
+    const repair = this.s.history.filter((r) => r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended).map((r) => r.id);
+    this.sweep([...new Set([...this.s.unchecked.filter((id) => id !== this.s.record?.id), ...repair])]);
   }
   stop(): void {
     this.stopped = true; this.pollLifetime++; this.version++; this.offRuntime?.(); this.offWallet?.();
@@ -556,8 +559,9 @@ export class MoveController {
   }
   private async reader(lifetime: number): Promise<void> {
     for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
-      if (!this.s.unchecked.includes(id)) continue;
-      const r = this.s.history.find((v) => v.id === id)!;
+      const r = this.s.history.find((v) => v.id === id);
+      if (!r || (!this.s.unchecked.includes(id)
+        && !(r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended))) continue;
       let next: MoveRecord | null;
       try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
       // A stopped controller's readers end here; stop() has already reset the count.
@@ -599,6 +603,15 @@ export class MoveController {
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
   private async read(r: MoveRecord): Promise<MoveRecord> {
     const next = { ...r };
+    // Older finished outbound rows may have a transaction reference but no final block.
+    // Recover only that position; a missing/ambiguous lookup leaves state and amounts untouched.
+    if (r.form.direction === 'out' && finalMove(r) && r.hash && !r.finalSource && !r.ended && this.d.session.bridge) {
+      const result = await this.d.session.bridge.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
+      if ((result.state === 'sent' || result.state === 'failed') && result.block !== undefined) {
+        next.finalSource = { hash: r.hash, block: result.block };
+      }
+      return next;
+    }
     if (r.state === 'source') {
       if (r.form.direction === 'in') {
         if (r.approval) {
