@@ -236,6 +236,8 @@ export class MoveController {
   /** Saved moves waiting for the reload pass, and how many readers of this lifetime run. */
   private queue: string[] = [];
   private readers = 0;
+  /** Finished rows are repaired only when the Activity row asks for its missing explorer position. */
+  private repairing = new Set<string>();
   private s: MoveSnapshot;
   // The editable transfer form may be repurposed after Back. The recovery
   // record must always describe the original swap and its matching asset.
@@ -536,13 +538,41 @@ export class MoveController {
     // The active move is read by the regular check above; the reload pass reads the rest.
     // A finished outbound row may have been saved before the explorer's block-aware link was introduced.
     // Read that source once as well; it changes only the link position, never the move result.
-    const repair = this.s.history.filter((r) => r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended && !pinMismatch(r, this.d.net)).map((r) => r.id);
-    this.sweep([...new Set([...this.s.unchecked.filter((id) => id !== this.s.record?.id), ...repair])]);
+    this.sweep(this.s.unchecked.filter((id) => id !== this.s.record?.id));
   }
   stop(): void {
     this.stopped = true; this.pollLifetime++; this.version++; this.offRuntime?.(); this.offWallet?.();
     this.queue = []; this.readers = 0;
     if (this.timer !== null) this.d.clearTimeout(this.timer);
+  }
+
+  /**
+   * Recover the source block for one finished outbound move when its Activity row
+   * has no explorer position. Reload never performs this read implicitly, so
+   * finished rows remain immutable until the missing link is actually requested.
+   */
+  async repairFinished(id: string): Promise<MoveCheckResult> {
+    if (this.stopped) return 'unavailable';
+    const r = this.s.history.find((v) => v.id === id);
+    if (!r || r.form.direction !== 'out' || !finalMove(r) || r.state === 'unreadable'
+      || !r.hash || r.finalSource || r.ended || pinMismatch(r, this.d.net)) return 'complete';
+    if (this.repairing.has(id)) return 'busy';
+    this.repairing.add(id);
+    const lifetime = this.pollLifetime;
+    try {
+      const next = await this.read(r);
+      if (this.stopped || lifetime !== this.pollLifetime) return 'unavailable';
+      const saved = this.noDowngrade(next, r.hash);
+      if (saved.finalSource) {
+        this.record(saved, false);
+        return 'complete';
+      }
+      return 'pending';
+    } catch {
+      return 'error';
+    } finally {
+      this.repairing.delete(id);
+    }
   }
   /**
    * The reload pass (audit UI-3, MON-8): every saved move still in progress is
@@ -560,8 +590,7 @@ export class MoveController {
   private async reader(lifetime: number): Promise<void> {
     for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
       const r = this.s.history.find((v) => v.id === id);
-      if (!r || (!this.s.unchecked.includes(id)
-        && !(r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended && !pinMismatch(r, this.d.net)))) continue;
+      if (!r || !this.s.unchecked.includes(id)) continue;
       let next: MoveRecord | null;
       try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
       // A stopped controller's readers end here; stop() has already reset the count.
