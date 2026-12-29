@@ -8,10 +8,10 @@ is still open.
 
 ## Current implementation
 
-Under **Buy or sell PDEX with your Ethereum wallet**, the From and To groups cover the two existing
-guided journeys. Choosing either balance sets its counterpart. Changing
-direction starts a fresh amount. A paused direction remains visible with
-its reason. An active review, transfer or saved swap keeps its tracker.
+Under **Buy or sell PDEX with your Ethereum wallet**, two choices start the two existing
+guided journeys: **Buy PDEX** and **Sell PDEX** (decision 319). Each says what is paid, what
+arrives and on which network. Switching starts a fresh amount. A closed choice stays visible and
+says why. An active review, transfer or saved swap keeps its tracker.
 
 In **Other Networks**, pick a direction from **Networks to use**.
 From and To show the same token for a direct transfer. With First swap

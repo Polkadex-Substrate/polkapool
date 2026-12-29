@@ -678,9 +678,7 @@ test.each([
 const routeKeys = (Object.keys(COPY) as (keyof typeof COPY)[]).filter(key => key.startsWith('route.'));
 test.each(routeKeys)('%s reads at grade five or below on a guided route', key => {
   const local = 'PDEX', remote = 'USDT', chain = 'Ethereum', network = 'Polkadex';
-  const from = t('route.balance', { token: remote, network: chain });
-  const to = t('route.balance', { token: local, network });
-  const line = t(key, { token: local, local, remote, chain, network, from, to });
+  const line = t(key, { token: local, local, remote, chain, network });
   expect(grade(line), line).toBeLessThanOrEqual(5);
 });
 

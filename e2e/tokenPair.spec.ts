@@ -12,6 +12,7 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
+const routeNames = { local: 'PDEX', remote: 'tUSDT', chain: 'Sepolia', network: 'Polkadex testnet' };
 const routeSizes = [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const;
 for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scale] of routeSizes) {
   const prefix = scenario === 'halt' ? '' : 'swap-';
@@ -24,10 +25,11 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
     const group = page.getByText(COPY['route.group'], { exact: true });
     await group.focus(); await page.keyboard.press('Enter');
     const choices = page.locator('.guided-routes').getByRole('radio');
-    await expect(choices).toHaveCount(4);
-    for (const choice of await choices.all()) {
+    await expect(choices).toHaveCount(2);
+    const lines = [t('route.buyLine', routeNames), t('route.sellLine', routeNames)];
+    for (const [index, choice] of (await choices.all()).entries()) {
       await expect(choice).toBeDisabled();
-      await expect(choice).toHaveAccessibleDescription(scenario === 'halt' ? 'You cannot send tokens in this direction right now.' : COPY['route.blocked.swap']);
+      await expect(choice).toHaveAccessibleDescription(`${lines[index]} Closed. ${scenario === 'halt' ? 'You cannot send tokens in this direction right now.' : COPY['route.blocked.swap']}`);
     }
     await page.keyboard.press('Tab');
     const status = page.getByRole('link', { name: COPY['move.statusLink'] });
@@ -54,7 +56,7 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
         await info.attach(`${name}-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
       }
     };
-    await capturePair(page.locator('.guided-routes p'), `${prefix}paused-pair`);
+    await capturePair(page.locator('.guided-routes [id$="-closed"]'), `${prefix}paused-pair`);
     const swap = page.locator('#swap-issue');
     await expect(swap.locator('p')).toHaveText(['You cannot start this swap right now.', COPY['status.paused.second']]);
     await capturePair(swap.locator('p'), `${prefix}paused-card`);
@@ -92,17 +94,19 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
 }
 
 for (const [width, scale] of routeSizes) {
-  test(`guided balances follow keyboard selection at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+  test(`guided choices follow keyboard selection at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     const group = page.getByText(COPY['route.group'], { exact: true });
     await group.focus(); await page.keyboard.press('Enter');
-    const from = page.getByRole('group', { name: 'From', exact: true });
-    const to = page.getByRole('group', { name: 'To', exact: true });
-    for (const field of [from, to]) await expect(field).toHaveAccessibleDescription(COPY['route.linked']);
-    const names = { local: 'PDEX', remote: 'tUSDT', chain: 'Sepolia', network: 'Polkadex testnet' };
+    const choices = page.getByRole('group', { name: COPY['route.choose'], exact: true });
+    await expect(choices).toHaveAccessibleDescription(COPY['route.linked']);
+    const names = routeNames;
+    const buy = choices.getByRole('radio', { name: 'Buy PDEX', exact: true }), sell = choices.getByRole('radio', { name: 'Sell PDEX', exact: true });
+    await expect(buy).toHaveAccessibleDescription(t('route.buyLine', names));
+    await expect(sell).toHaveAccessibleDescription(t('route.sellLine', names));
     const capture = async (state: string, text: string) => {
       const target = page.getByText(text, { exact: true });
       await expect(target).toBeVisible();
@@ -111,36 +115,37 @@ for (const [width, scale] of routeSizes) {
       await page.evaluate(y => window.scrollTo({ top: y, behavior: 'instant' }), top);
     };
     await capture('hint', COPY['route.linked']);
-    const remote = 'tUSDT on Sepolia', local = 'PDEX on Polkadex testnet';
-    await expect(from.getByRole('radio', { name: remote })).toBeEnabled();
+    await expect(buy).toBeEnabled();
     await page.keyboard.press('Tab');
-    await expect(from.getByRole('radio', { name: remote })).toBeFocused();
+    await expect(buy).toBeFocused();
     await page.keyboard.press('Space');
     await expect(page.getByRole('heading', { name: 'Buy PDEX with tUSDT on Sepolia' })).toBeVisible();
     await capture('buy', t('route.buyIntro', names));
-    await expect(to.getByRole('radio', { name: local })).toBeChecked();
-    await page.keyboard.press('Tab'); await page.keyboard.press('ArrowDown');
-    const destination = to.getByRole('radio', { name: remote });
-    await expect(destination).toBeChecked();
-    await expect(destination).toBeFocused();
-    await expectUncovered(destination);
-    await expect(from.getByRole('radio', { name: local })).toBeChecked();
+    await expect(buy).toBeChecked();
+    await expect(buy).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(sell).toBeChecked();
+    await expect(sell).toBeFocused();
+    await expectUncovered(sell);
+    await expect(buy).not.toBeChecked();
     await expect(page.getByRole('heading', { name: 'Sell PDEX for tUSDT on Sepolia' })).toBeVisible();
     await capture('sell', t('route.sellIntro', names));
     await page.keyboard.press('Escape');
-    await expect(destination).toBeChecked();
+    await expect(sell).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.evaluate(() => document.fonts.ready);
-    for (const [side, field] of [['from', from], ['to', to]] as const) {
-      // Centre the whole group in the space below the sticky header.
+    await choices.locator('legend').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expectUncovered(choices.locator('legend'));
+    for (const [index, field] of (await choices.locator('label').all()).entries()) {
+      // Centre each choice in the space below the sticky header.
       const header = await page.getByRole('banner').evaluate(el => el.getBoundingClientRect().height);
       await field.evaluate((el, height) => {
         const rect = el.getBoundingClientRect();
         window.scrollBy({ top: rect.top + (rect.height - innerHeight - height) / 2, behavior: 'instant' });
       }, header);
-      await expectUncovered(field.locator('legend'));
-      for (const label of await field.locator('label').all()) await expectUncovered(label);
-      await info.attach(`guided-${side}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      await expectUncovered(field);
+      expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await info.attach(`guided-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
@@ -346,7 +351,7 @@ for (const [width, scale] of routeSizes) {
     await page.getByText(COPY['route.group'], { exact: true }).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('group', { name: 'From', exact: true }).getByRole('radio', { name: 'tUSDT on Sepolia' })).toBeFocused();
+    await expect(page.locator('.guided-routes').getByRole('radio', { name: 'Buy PDEX', exact: true })).toBeFocused();
     await page.keyboard.press('Space');
     const tracker = page.getByRole('list', { name: COPY['route.tracker'] });
     const legs = tracker.getByRole('listitem');

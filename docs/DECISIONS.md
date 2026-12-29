@@ -346,3 +346,4 @@ The decisions in force, in short form. Numbers never change. The full text with 
 316. **The app shows the number of its release.** Until v0.23.0 it always showed 0.1.0. The tag script refuses a tag that differs from `package.json`.
 317. **A high price change is said in a box above the Swap button, with or without a wallet.** The review still asks to confirm it.
 318. **The Swap button says "Connect your Polkadex wallet".** The CEO chose one word for wallets on 29 December 2026. It replaces "Link wallet" of 304 and stays at grade five.
+319. **Swapping with an Ethereum wallet offers two choices, Buy PDEX and Sell PDEX (#520).** They replace the From and To groups of 301, which offered four options for two journeys. The checks behind them are unchanged.

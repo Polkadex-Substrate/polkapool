@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 // The screen is created once per page load; each test starts as a page that has not loaded it.
 beforeEach(() => { replaceMoveScreen(); });
 
-test('on the Swap screen nothing Ethereum is loaded, and the guided balances already follow the gates without the controller', async () => {
+test('on the Swap screen nothing Ethereum is loaded, and the guided choices already follow the gates without the controller', async () => {
   const screenLoad = vi.spyOn(loaders, 'screen'), controllerLoad = vi.spyOn(loaders, 'controller');
   const m = mountApp(); await settle(m); await act(async () => { await flush(); });
   expect(screenLoad).not.toHaveBeenCalled(); expect(controllerLoad).not.toHaveBeenCalled();
