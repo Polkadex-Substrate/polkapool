@@ -34,8 +34,8 @@ test('Status explains approval support through checking, delay, unsupported, rea
   const caps: Partial<Capabilities> = { signing: { ok: true } };
   const m = mountApp({ capabilities: caps }); await settle(m);
   await act(async () => { await m.router.navigate('/status'); });
-  const row = await screen.findByRole('status', { name: 'Network approval check' });
-  expect(row.textContent).toContain('Supported by this app');
+  const row = await screen.findByRole('status', { name: 'Approvals' });
+  expect(row.textContent).toContain('This app supports the network version.');
   for (const [reason, text] of [
     ['runtime.checking', 'The app is checking a network update. You cannot approve on Polkadex while it checks.'],
     ['runtime.updateDelayed', 'The network update check is taking longer. You still cannot approve on Polkadex. Reload the page to check again.'],
@@ -45,11 +45,11 @@ test('Status explains approval support through checking, delay, unsupported, rea
     expect(row.textContent).toContain(text);
   }
   await act(async () => { caps.signing = { ok: true }; m.f.upgrade(); await flush(); });
-  expect(row.textContent).toContain('Supported by this app');
+  expect(row.textContent).toContain('This app supports the network version.');
   for (const state of ['reconnecting', 'offline', 'wrong-network'] as const) {
     await act(async () => { m.f.setState(state); });
     expect(row.textContent).toContain('Connect to check approval support');
-    expect(row.textContent).not.toContain('Supported by this app');
+    expect(row.textContent).not.toContain('This app supports the network version.');
   }
   expect(m.f.sent).toHaveLength(0);
 });
@@ -57,7 +57,7 @@ test('Status explains approval support through checking, delay, unsupported, rea
 test('Status does not claim support before the first connection', async () => {
   const m = mountApp({ connect: () => new Promise(() => {}) }); await settle(m);
   await act(async () => { await m.router.navigate('/status'); });
-  const row = await screen.findByRole('status', { name: 'Network approval check' });
+  const row = await screen.findByRole('status', { name: 'Approvals' });
   expect(row.textContent).toContain('Connect to check approval support');
   expect(screen.queryByRole('button', { name: 'Reload page' })).toBeNull();
 });

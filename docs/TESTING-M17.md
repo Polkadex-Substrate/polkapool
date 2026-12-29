@@ -20,7 +20,7 @@ Both CI jobs on that PR passed, including the M16 Chromium scenario.
   version replaces it. Metadata installation, disconnect, subscription failure
   and close cancel the deadline and invalidate its queued callbacks. A queued
   notification from a disconnected subscription cannot restart the checks.
-- Status has a named Network approval check, separate from the connection and
+- Status has a named Approvals check, separate from the connection and
   signed-status policy. It reports supported, checking, delayed or unsupported
   states. With no connection, it asks the user to connect before checking.
 - Swap, Pool and outgoing cross-network approvals stay blocked during a delay.
@@ -70,7 +70,7 @@ npm test -- test/chain/client.test.ts test/chain/startup.test.ts test/ui/runtime
 npm run test:e2e -- e2e/runtimeRecovery.spec.ts
 ```
 
-On a supported live testnet runtime, Status should show Supported by this app
+On a supported live testnet runtime, Status should show This app supports the network version
 after connecting. Delayed and unsupported updates are simulated by the
 automated tests; there is no production bypass or manual readiness switch.
 

@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import { COPY } from '../../src/copy/en.ts';
 
 const ROOT = join(__dirname, '..', '..');
-export const COMPUTED_PREFIXES = ['move.state.', 'move.check.', 'route.leg.', 'route.state.', 'review.', 'status.message.', 'status.dir.', 'status.mode.', 'status.feature.',
+export const COMPUTED_PREFIXES = ['move.state.', 'move.check.', 'route.leg.', 'route.state.', 'review.', 'status.message.', 'status.dir.', 'status.now.', 'status.mode.', 'status.feature.',
   'status.file.unverified.', 'status.release.', 'wallet.error.', 'activity.order.', 'activity.status.', 'activity.type.', 'activity.save.', 'details.amount.', 'nav.', 'activity.import.',
   'err.'];
 

@@ -6,8 +6,9 @@ import { useAppServices } from '../../ui/AppServices.tsx';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
-import { fileView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
+import { fileView, overallView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
 import { moveDirection } from './direction.ts';
+import { FEATURES, type Feature } from '../../core/status/statusFile.ts';
 import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
 import { amountText, limitVars } from '../swap/format.ts';
 import { noSub } from '../../ui/noSub.ts';
@@ -34,7 +35,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
     pool.setActive(true);
     return () => pool.setActive(false);
   }, [pool]);
-  // The rows that depend on time (New swaps, both Moves rows, Status file) are read again once a minute and
+  // The rows that depend on time (the first line, New swaps, Adding to the pool, both Moves rows, Pauses) are read again once a minute and
   // when the tab is shown again. A row that flips is not announced and nothing takes focus (UI-21).
   const [, setTick] = useState(0);
   const factories = svc?.factories;
@@ -54,7 +55,9 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   }, [factories]);
   // Without services there is no verified file, so the fallback gate stays closed.
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
-  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, net);
+  const allows = (f: Feature): boolean => (svc?.status ? svc.status.allows(f) : statusGate(f, st, net));
+  const on = (f: Feature): boolean => net.features[f === 'poolAdd' ? 'pool' : f] && allows(f);
+  const open = on('swap'), addOpen = on('poolAdd');
   const conn = svc?.conn ?? 'connecting';
   const connKey = svc?.sessionLoadFailed ? 'network.connection.offline' : connectionCopy(conn).status;
   // Words carry every state; the dot only repeats them (never colour alone).
@@ -65,9 +68,22 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const signingTone = signingKey === 'status.runtime.supported' ? 'ok'
     : signingKey === 'status.runtime.unknown' || signingKey === 'runtime.checking' ? 'wait' : 'bad';
   const connTone = conn === 'connected' ? 'ok' : conn === 'connecting' ? 'wait' : 'bad';
+  const now = overallView({
+    connection: svc?.sessionLoadFailed ? 'down' : conn === 'connected' ? 'up' : conn === 'connecting' ? 'starting' : 'down',
+    status: st, recent: svc?.status?.hasRecentStatus() ?? true,
+    signing: !signing || signingKey === 'runtime.checking' ? null : signing.ok && svc!.configOk && svc!.approvalsAllowed,
+    swapReady: svc?.capabilities?.swap.ok === true, pool: poolView.kind,
+    allowed: Object.fromEntries(FEATURES.map((f) => [f, on(f)])) as Record<Feature, boolean>,
+    moveIn: moveDirection(net, svc, 'moveIn').kind, moveOut: moveDirection(net, svc, 'moveOut').kind,
+  });
   return (
     <section className="card page-card" aria-labelledby="status-title">
       <h1 id="status-title" className="card-title">{t('nav.status')}</h1>
+      {/* The answer first. Like the rows, it is not announced: the badge in the top bar says a lost connection (UI-21). */}
+      <p className="status-now" data-now={now.kind}>
+        <span className={`dot dot-${now.tone}`} aria-hidden="true" />
+        <span>{t(`status.now.${now.kind}`, { list: now.off.map((f) => t(`status.feature.${f}`)).join(', ') })}</span>
+      </p>
       <h2 className="section-title">{t('status.available')}</h2>
       <dl className="status-list">
         <div className="status-row">
@@ -77,6 +93,10 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
         <div className="status-row">
           <dt>{t('status.row.newOps')}</dt>
           <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${open ? 'ok' : 'bad'}`} aria-hidden="true" />{t(open ? 'status.newOps.on' : 'status.newOps.off')}</dd>
+        </div>
+        <div className="status-row" data-row="poolAdd">
+          <dt>{t('status.row.poolAdd')}</dt>
+          <dd><span className={`dot dot-${addOpen ? 'ok' : 'bad'}`} aria-hidden="true" />{t(addOpen ? 'status.poolAdd.on' : 'status.poolAdd.off')}</dd>
         </div>
         <div className="status-row" data-row="pool">
           <dt>{t('status.row.pool')}</dt>
@@ -101,10 +121,14 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
           <dd>
             {file.kind === 'verified'
               ? <>
-                  {t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.signed })}
-                  <span className="dd-note">{file.off.length > 0 ? t('status.file.off', { list: file.off.map((f) => t(`status.feature.${f}`)).join(', ') }) : t('status.file.none')}</span>
+                  {file.mode === 'halt' ? t('status.file.all')
+                    : file.off.length > 0 ? t('status.file.off', { list: file.off.map((f) => t(`status.feature.${f}`)).join(', ') }) : t('status.file.none')}
                   {file.blockedCountries && <span className="dd-note">{t('status.file.countries', { list: file.blockedCountries.map((c) => COUNTRY_NAMES.of(c)).join(', ') })}</span>}
                   {file.messageKey && <span className="dd-note">{tKey(file.messageKey, {}, 'status.noMessage')}</span>}
+                  <details className="details tech">
+                    <summary>{t('status.error.details')}</summary>
+                    <p className="small">{t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.signed })}</p>
+                  </details>
                 </>
               : tKey(file.reasonKey, {}, 'status.noMessage')}
           </dd>
@@ -154,12 +178,10 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
             <p>{rv.kind === 'mismatch' ? t('status.release.mismatch', { commit: rv.servedCommit }) : t(`status.release.${rv.kind}`)}</p>
           </dd>
         </div>
-        <div className="status-row" data-row="notes">
+        {net.release.notesUrl && <div className="status-row" data-row="notes">
           <dt>{t('status.row.notes')}</dt>
-          <dd>{net.release.notesUrl
-            ? <a href={net.release.notesUrl} target="_blank" rel="noopener noreferrer">{t('status.notes.link')}</a>
-            : t('status.notes.none')}</dd>
-        </div>
+          <dd><a href={net.release.notesUrl} target="_blank" rel="noopener noreferrer">{t('status.notes.link')}</a></dd>
+        </div>}
       </dl>
     </section>
   );
