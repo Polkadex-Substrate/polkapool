@@ -81,14 +81,14 @@ describe('one-approval sell batch (FR-R4)', () => {
     };
     api.at = async () => api;
     const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);
-    expect(await chain.source(hash, 10, '0x0102', SENDER)).toEqual({ state: 'sent', commitment: COMMITMENT });
-    expect(await chain.source(hash, 10, '0x0102', SENDER, true)).toEqual({ state: 'sent', commitment: COMMITMENT, swapOut: 17_050_000n, sentAmount: 16_999_900n });
+    expect(await chain.source(hash, 10, '0x0102', SENDER)).toEqual({ state: 'sent', block: 10, commitment: COMMITMENT });
+    expect(await chain.source(hash, 10, '0x0102', SENDER, true)).toEqual({ state: 'sent', block: 10, commitment: COMMITMENT, swapOut: 17_050_000n, sentAmount: 16_999_900n });
     const moduleError = { isModule: true, asModule: {} };
     for (const failed of [
       [ev('utility', 'BatchInterrupted', [0, moduleError]), ev('system', 'ExtrinsicSuccess')],
       [ev('utility', 'ItemFailed', [moduleError]), ev('system', 'ExtrinsicSuccess')],
       [ev('system', 'ExtrinsicFailed', [moduleError])],
-    ]) { events = failed; expect(await chain.source(hash, 10, '0x0102', SENDER, true)).toEqual({ state: 'failed' }); }
+    ]) { events = failed; expect(await chain.source(hash, 10, '0x0102', SENDER, true)).toEqual({ state: 'failed', block: 10 }); }
     events = [{ ...swapEvent(), phase: { isApplyExtrinsic: true, asApplyExtrinsic: codec(0) } }, { ...sentEvent(), phase: { isApplyExtrinsic: true, asApplyExtrinsic: codec(0) } }];
     expect(await chain.source(hash, 10, '0x0102', SENDER, true)).toEqual({ state: 'pending' });
   });

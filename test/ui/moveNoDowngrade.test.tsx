@@ -57,14 +57,14 @@ describe('the controller never saves a downgrade from a read', () => {
     f.c.stop();
   });
   test('a late "not yet" from the reload pass does not undo a delivery read in the meantime', async () => {
-    const releases: Array<(v: { state: 'pending' } | { state: 'sent'; commitment: string }) => void> = [];
+    const releases: Array<(v: { state: 'pending' } | { state: 'sent'; commitment: string; block: number }) => void> = [];
     const f = moveSetup({ storage: stored(savedMove({ id: 'done', state: 'delivered', created: 10 }), savedMove({ id: 'm', state: 'source', commitment: null, created: 5 })),
       sourceGate: () => new Promise((done) => { releases.push(done); }), evmDelivered: true });
     await flush(); expect(releases).toHaveLength(1); // the pass reads m
     const manual = f.c.poll('m'); await flush(); expect(releases).toHaveLength(2);
-    releases[1]!({ state: 'sent', commitment: COMMITMENT }); expect(await manual).toBe('complete');
+    releases[1]!({ state: 'sent', commitment: COMMITMENT, block: 12 }); expect(await manual).toBe('complete');
     releases[0]!({ state: 'pending' }); await settle();
-    expect(f.c.getSnapshot().history.find((r) => r.id === 'm')).toMatchObject({ state: 'delivered', commitment: COMMITMENT });
+    expect(f.c.getSnapshot().history.find((r) => r.id === 'm')).toMatchObject({ state: 'delivered', commitment: COMMITMENT, finalSource: { hash: savedMove().hash, block: 12 } });
     f.c.stop();
   });
 });

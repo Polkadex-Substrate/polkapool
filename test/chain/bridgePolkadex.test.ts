@@ -161,12 +161,15 @@ describe('Polkadex HFT route and encoding', () => {
       event(1, 'system', 'ExtrinsicSuccess'), event(1, 'hyperFungibleToken', 'TokenSent', ['sender', CONTRACT, 1n, {}, COMMITMENT]),
     ];
     expect(await f.chain.source(hash, 10, '0x4800', 'sender')).toEqual({ state: 'pending' });
-    final = 10;
-    expect(await f.chain.source(hash, 10, '0x4800', 'sender')).toEqual({ state: 'sent', commitment: COMMITMENT });
+    final = 14;
+    f.api.rpc.chain.getBlockHash = async (n: number) => codec(n === 12 ? '0xblock' : '0xempty');
+    const getBlock = f.api.rpc.chain.getBlock;
+    f.api.rpc.chain.getBlock = async (block: string) => block === '0xempty' ? { block: { extrinsics: [] } } : getBlock();
+    expect(await f.chain.source(hash, 10, '0x4800', 'sender')).toEqual({ state: 'sent', block: 12, commitment: COMMITMENT });
     await expect(f.chain.source(hash, 10, '0x4801', 'sender')).rejects.toThrow('changed');
     await expect(f.chain.source(hash, 10, '0x4800', 'other')).rejects.toThrow('changed');
     f.api.query.system.events = async () => [event(1, 'system', 'ExtrinsicFailed', ['failed'])];
-    expect(await f.chain.source(hash, 10, '0x4800', 'sender')).toEqual({ state: 'failed' });
+    expect(await f.chain.source(hash, 10, '0x4800', 'sender')).toEqual({ state: 'failed', block: 12 });
   });
 });
 describe('the HFT send recipient is exactly 20 bytes at the encoding boundary', () => {

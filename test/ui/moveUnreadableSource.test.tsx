@@ -86,7 +86,7 @@ describe('source(): one transient events error after the window', () => {
     let reads = 0;
     const at = api.at;
     api.at = async () => { reads += 1; if (reads === 1) throw new Error('socket hiccup'); return at(); };
-    expect(await f.chain.source(TX, 10, '0x4800', 'sender')).toEqual({ state: 'failed' });
+    expect(await f.chain.source(TX, 10, '0x4800', 'sender')).toEqual({ state: 'failed', block: 10 });
     expect(reads).toBe(2);
   });
   test('two failed reads in a row: unreadable at its position', async () => {

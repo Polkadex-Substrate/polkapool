@@ -130,3 +130,23 @@ describe('own saved moves after a reload', () => {
     f.c.stop();
   });
 });
+
+test.each(['sent', 'failed'] as const)('a proven %s source keeps its block locally but imports must recheck', async state => {
+  const storage = stored(savedMove({ hash: TX2, state: 'source', commitment: null }));
+  const f = moveSetup({ storage, sourceGate: async () => ({ state, block: 14, commitment: C2 }) });
+  try {
+    await settle();
+    const local = readStoredMoves(storage, TESTNET).records[0]!;
+    expect(local).toMatchObject({ state: state === 'sent' ? 'delivery' : 'failed', finalSource: { hash: TX2, block: 14 } });
+    const imported = parseMoves(encodeMoves([local]), TESTNET).records[0]!;
+    expect(imported.state).toBe('source');
+    expect(imported.finalSource).toBeUndefined();
+  } finally { f.c.stop(); }
+});
+
+test.each([0, -1, 9, 10.2, 2 ** 55])('an invalid source block %s cannot damage recovery or supply a link', block => {
+  const row = savedMove({ hash: TX2, finalSource: { hash: TX2, block } });
+  const local = readStoredMoves(stored(row), TESTNET).records[0]!;
+  expect(local.hash).toBe(TX2);
+  expect(local.finalSource).toBeUndefined();
+});
