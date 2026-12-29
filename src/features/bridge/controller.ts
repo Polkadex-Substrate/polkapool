@@ -536,7 +536,7 @@ export class MoveController {
     // The active move is read by the regular check above; the reload pass reads the rest.
     // A finished outbound row may have been saved before the explorer's block-aware link was introduced.
     // Read that source once as well; it changes only the link position, never the move result.
-    const repair = this.s.history.filter((r) => r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended).map((r) => r.id);
+    const repair = this.s.history.filter((r) => r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended && !pinMismatch(r, this.d.net)).map((r) => r.id);
     this.sweep([...new Set([...this.s.unchecked.filter((id) => id !== this.s.record?.id), ...repair])]);
   }
   stop(): void {
