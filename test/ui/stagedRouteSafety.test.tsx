@@ -224,6 +224,19 @@ test.each(['walletRejected', 'finalized'] as const)('after a guided Buy swap tha
   expect(screen.getByText(t('route.buyApproval'))).toBeTruthy();
 });
 
+test('a guided Buy swap that was sent and then called invalid is not announced as fresh: it is checked first', async () => {
+  const { m, user, dialog } = await stageReview('buy');
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  await act(async () => {
+    const h = m.f.sent[0]!.h;
+    h.onSentBlock?.(10); h.onTxHash?.(`0x${'ab'.repeat(32)}`); h.emit({ type: 'invalid' } as never);
+    await flush();
+  });
+  expect(screen.queryByText(t('move.arrivedForSwap'))).toBeNull();
+  expect(screen.queryByText(t('route.buyApproval'))).toBeNull();
+});
+
 test.each(['buy', 'local', 'edit', 'account', 'late failure'])('ignore a superseded Sell lookup after %s', async next => {
   const { m, user } = await select('sell');
   const move = m.services().move!;

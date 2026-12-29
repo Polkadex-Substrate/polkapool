@@ -71,8 +71,11 @@ test('a failed import hides the empty state for the account it was made with, no
   await act(async () => { fireEvent.change(screen.getByLabelText(t('activity.import')), { target: { files: [new File(['not json'], 'a.json')] } }); await flush(); });
   expect(empty()).toBeNull();
   expect(m.services().wallet!.getSnapshot().selected!.address).toBe(ALICE);
+  const error = () => screen.getByRole('status', { name: 'Activity import status' }).querySelector('p.note-error');
+  expect(error()).toBeTruthy();
   await act(async () => { m.services().wallet!.select(BOB, 'polkadot-js'); await flush(); });
   expect(empty()).toBeTruthy();
+  expect(error()).toBeTruthy(); // the message is about the file, so it stays an error
 });
 
 test('a fully loaded empty account gets one accurate empty state covering all activity kinds', async () => {

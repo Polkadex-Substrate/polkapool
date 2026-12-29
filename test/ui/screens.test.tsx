@@ -451,6 +451,14 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await settle(m.timers);
     expect(priceWarning()!.className).toBe('impact impact-danger');
     expect(cta(COPY['swap.cta.impactHigh']).getAttribute('aria-describedby')).toContain(priceWarning()!.id);
+    // A new block asks for the price again: the box stays until the new figure is there, as the button does.
+    const release = m.f.holdPool();
+    await act(async () => { m.f.emitHead(11); await flush(); });
+    expect(screen.getAllByText(COPY['value.updating']).length).toBeGreaterThan(0);
+    expect(priceWarning()!.className).toBe('impact impact-danger');
+    expect(cta(COPY['swap.cta.impactHigh']).getAttribute('aria-describedby')).toContain(priceWarning()!.id);
+    await act(async () => { release(); await flush(); });
+    await settle(m.timers);
     await user.click(cta(COPY['swap.cta.impactHigh']));
     expect((within(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] })).getByRole('button', { name: COPY['swap.impactConfirm'] }) as HTMLButtonElement).disabled).toBe(true);
   });
