@@ -47,6 +47,7 @@ test('production status fetch enables configured operations, then a signed halt 
   await act(async () => { await flush(); });
   expect(m.loadStatus).toHaveBeenCalledTimes(1);
   expect(screen.getByText(t('status.newOps.on'))).toBeTruthy(); expect(m.services().statusAllows()).toBe(true);
+  expect(document.querySelector('.status-now')!.textContent).toBe(t('status.now.checking')); // no block yet, so the pool is not read
   const swap = m.services().swap!; act(() => swap.setText('1'));
   mode = 'halt'; seq = 2;
   await act(async () => { m.timers.runAll(); await flush(); });

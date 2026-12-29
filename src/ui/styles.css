@@ -888,6 +888,8 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .faq-item summary .chev { color: var(--text-3); }
 .faq-item p { padding-bottom: 14px; color: var(--text-2); }
 
+.status-now { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 20px; font-weight: 600; }
+.status-now .dot { flex: none; margin: 0; }
 .status-list { margin: 8px 0 0; }
 .status-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-top: 1px solid var(--border); }
 .status-row:first-child { border-top: 0; }

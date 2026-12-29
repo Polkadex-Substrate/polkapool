@@ -234,6 +234,8 @@ test.each([
 
 test.each([
   ['moveIn', 'buy', 'You cannot send tokens in this direction right now.'],
+  ['moveOut', 'sell', 'You cannot send tokens in this direction right now.'],
+  ['routeBuy', 'buy', 'You cannot pair this move with this swap right now.'],
   ['routeSell', 'sell', 'You cannot pair this move with this swap right now.'],
   ['swap', 'buy', 'You cannot swap on Polkadex right now.'],
 ] as const)('a closed %s step is explained on the affected choice', async (feature, route, reason) => {
@@ -371,4 +373,15 @@ test.each([
   expect(reasons()).toEqual(controls.map(() => t('move.upgradeNote')));
   expect(m.chain.route).not.toHaveBeenCalled();
   expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('in the running app Status says all is open only once the pool was read, and stops saying it when the connection goes', async () => {
+  const m = mountApp({ path: '/status' });
+  await act(async () => { await flush(); });
+  const line = () => document.querySelector('.status-now')!.textContent;
+  expect(line()).toBe(t('status.now.checking'));
+  await settle(m); await settle(m);
+  expect(line()).toBe(t('status.now.open'));
+  await act(async () => { m.f.setState('offline'); await flush(); });
+  expect(line()).toBe(t('status.now.offline'));
 });

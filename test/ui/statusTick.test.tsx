@@ -23,7 +23,7 @@ async function open(own = true) {
   f.now = () => nowMs;
   if (own) { f.setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms); f.clearTimeout = (h) => globalThis.clearTimeout(h as number); }
   else { delete (f as Partial<typeof f>).setTimeout; delete (f as Partial<typeof f>).clearTimeout; }
-  m.svc.status = { getSnapshot: () => state, allows: () => state.kind === 'verified' && nowMs < 100_000, subscribe: () => () => {} } as never;
+  m.svc.status = { getSnapshot: () => state, hasRecentStatus: () => nowMs < 100_000, allows: () => state.kind === 'verified' && nowMs < 100_000, subscribe: () => () => {} } as never;
   const view = render(<MemoryRouter><StatusPage net={TESTNET} build={build} loadRelease={async () => null} /></MemoryRouter>);
   // A status that stops being readable (no expiry any more, DECISIONS 262) is the time-based change left.
   return { view, expire: () => { nowMs = 200_000; state = { kind: 'unverified', reason: 'unreachable' }; } };

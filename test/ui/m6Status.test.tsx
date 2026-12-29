@@ -18,8 +18,8 @@ afterEach(() => { cleanup(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAl
 const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
 const body = (over: Partial<StatusBody> = {}): StatusBody => ({ v: 1, network: 'polkadex-testnet', seq: 12, issuedAt: 1_700_000_000, mode: 'normal', off: [], messageKey: null, ...over });
 const verified = (over: Partial<StatusBody> = {}): StatusState => ({ kind: 'verified', body: body(over) });
-function statusFake(state: StatusState, allowed: (f: string) => boolean = () => state.kind === 'verified' && state.body.mode === 'normal' && state.body.off.length === 0) {
-  return { getSnapshot: () => state, allows: allowed, subscribe: () => () => {} } as never;
+function statusFake(state: StatusState, allowed: (f: string) => boolean = () => state.kind === 'verified' && state.body.mode === 'normal' && state.body.off.length === 0, recent = true) {
+  return { getSnapshot: () => state, allows: allowed, hasRecentStatus: () => recent, subscribe: () => () => {} } as never;
 }
 async function page(opts: { net?: Readonly<PolkadexNetworkConfig>; status?: StatusState; allowed?: (f: string) => boolean; bridgeReady?: boolean | null } = {}) {
   const net = opts.net ?? TESTNET;
@@ -86,6 +86,128 @@ test('status file: mode, number, when it was signed, what is off and the notice'
   expect(text).toContain(t('status.file.off', { list: `${t('status.feature.swap')}, ${t('status.feature.poolAdd')}` }));
   expect(text).toContain(t('status.message.maintenance'));
 });
+test('the number and the date of the status file wait under Details', async () => {
+  await page();
+  const details = row('file').querySelector('details')!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).toContain('Status file: Normal, number 12, issued 2023-11-14 22:13 UTC.');
+  expect(row('file').querySelector('dd')!.firstChild!.textContent).toBe('Nothing is switched off.');
+});
+test('a halt says that everything new is off, also when the file lists no single part', async () => {
+  await page({ status: verified({ mode: 'halt' }), allowed: () => false });
+  expect(row('file').textContent).toContain('All new swaps, pool deposits and moves are switched off.');
+  expect(row('file').textContent).not.toContain('Nothing is switched off');
+});
+test('swaps and pool deposits have their own rows, because each has its own switch', async () => {
+  await page({ status: verified({ mode: 'maintenance', off: ['poolAdd'] }), allowed: (f) => f !== 'poolAdd' });
+  expect(document.querySelector('[data-status-gate]')!.textContent).toBe('New swaps are on.');
+  expect(row('poolAdd').textContent).toContain('You cannot add to the pool right now. You can still withdraw.');
+  cleanup(); m6Stops.splice(0).forEach((s) => s());
+  await page({ status: verified({ mode: 'maintenance', off: ['swap'] }), allowed: (f) => f !== 'swap' });
+  expect(document.querySelector('[data-status-gate]')!.textContent).toBe('New swaps are off.');
+  expect(row('poolAdd').textContent).toContain('You can add to the pool.');
+});
+
+const now = () => document.querySelector<HTMLElement>('.status-now')!;
+const ready = { signing: { ok: true }, swap: { ok: true } } as never;
+test('the first line answers before any row, and is not announced', async () => {
+  const net = { ...TESTNET };
+  const m = await setupM6(net);
+  m.svc.session = { ...m.f.session, endpoint: () => 'wss://x', bridge: { ready: () => true } } as never;
+  m.svc.status = statusFake(verified()); m.svc.capabilities = ready;
+  render(<MemoryRouter><StatusPage net={net} build={build} loadRelease={async () => null} /></MemoryRouter>);
+  expect(now().textContent).toBe('All open. You can swap, use the pool and move tokens.');
+  expect(now().querySelector('.dot-ok')).toBeTruthy();
+  expect(now().closest('[role="status"], [aria-live]')).toBeNull();
+  expect(now().compareDocumentPosition(document.querySelector('dl')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+test.each([
+  ['one part off', {}, verified({ mode: 'maintenance', off: ['moveOut'] }), (f: string) => f !== 'moveOut', 'Off right now: moves out of Polkadex. The rest is open.'],
+  ['a halt', {}, verified({ mode: 'halt' }), () => false, 'New swaps and moves are off for now. You can still withdraw from the pool.'],
+  ['connecting', { conn: 'connecting' }, verified(), () => true, 'We are checking. This can take a moment.'],
+  ['offline', { conn: 'offline' }, verified(), () => true, 'The app is not connected to Polkadex. You cannot start anything new until it is.'],
+  ['the engine did not load', { sessionLoadFailed: true }, verified(), () => true, 'A part of this app did not load. Reload the page.'],
+  ['the wallet code did not load', { hash: null, hashLoadFailed: true, swap: null, pool: null }, verified(), () => true, 'A part of this app did not load. Reload the page.'],
+  ['the look-only preview', { configOk: false }, verified(), () => true, 'New swaps and moves are not open on this network yet.'],
+  ['approvals not known yet', { capabilities: null }, verified(), () => true, 'We are checking. This can take a moment.'],
+  ['a network update being checked', { capabilities: { signing: { ok: false, reason: 'runtime.checking' }, swap: { ok: true } } }, verified(), () => true, 'We are checking. This can take a moment.'],
+  ['approvals not supported', { capabilities: { signing: { ok: false, reason: 'runtime.approvalsUnavailable' }, swap: { ok: true } } }, verified(), () => true, 'You cannot approve on Polkadex right now. See Network checks below.'],
+  ['a copy of the app that may not approve', { approvalsAllowed: false }, verified(), () => true, 'You cannot approve on Polkadex right now. See Network checks below.'],
+  ['a status file that could not be read', {}, { kind: 'unverified', reason: 'unreachable' } as StatusState, () => false, 'We could not check for pauses, so new swaps and moves are off for now.'],
+  ['a status answer that is too old', { stale: true }, verified(), () => false, 'We are checking. This can take a moment.'],
+] as const)('the first line for %s', async (_name, over, status, allowed, line) => {
+  const m = await setupM6(TESTNET, { capabilities: ready, ...over } as never);
+  m.svc.session = { ...m.f.session, endpoint: () => 'wss://x', bridge: { ready: () => true } } as never;
+  m.svc.status = statusFake(status, allowed, !('stale' in over));
+  render(<MemoryRouter><StatusPage net={TESTNET} build={build} loadRelease={async () => null} /></MemoryRouter>);
+  expect(now().textContent).toBe(line);
+  expect(now().querySelector('.dot-ok')).toBeNull();
+});
+
+// Status asks the pages' own checks, so it can never be kinder than their buttons (review of #522).
+async function live(over: Record<string, unknown> = {}, patch: (m: Awaited<ReturnType<typeof setupM6>>) => void = () => {}, net: Readonly<PolkadexNetworkConfig> = TESTNET) {
+  const m = await setupM6(net, { capabilities: ready, ...over } as never);
+  m.svc.session = { ...m.f.session, endpoint: () => 'wss://x', bridge: { ready: () => true } } as never;
+  m.svc.status = statusFake(verified()); patch(m);
+  render(<MemoryRouter><StatusPage net={net} build={build} loadRelease={async () => null} /></MemoryRouter>);
+}
+const snapshots = (swapCode: string | null, addCode: string | null, removeCode: string | null, more: Record<string, unknown> = {}) => (m: Awaited<ReturnType<typeof setupM6>>) => {
+  const issues = (code: string | null) => (code ? [{ code, severity: 'block', copyKey: 'x', vars: {} }] : []);
+  const s = m.swap.getSnapshot(), p = m.pool.getSnapshot();
+  vi.spyOn(m.swap, 'getSnapshot').mockReturnValue({ ...s, preflight: { ...s.preflight, issues: issues(swapCode) } } as never);
+  vi.spyOn(m.pool, 'getSnapshot').mockReturnValue({ ...p, add: { ...p.add, issues: issues(addCode) }, remove: { ...p.remove, issues: issues(removeCode) }, ...more } as never);
+};
+const gate = () => document.querySelector('[data-status-gate]')!.textContent;
+test('between two reads of a status file the rows say checking, never on; a file that closes them still says off', async () => {
+  await live({}, (m) => { m.svc.status = statusFake(verified(), () => false, false); });
+  expect(gate()).toBe('We are checking.'); expect(row('poolAdd').textContent).toContain('We are checking.');
+  cleanup(); m6Stops.splice(0).forEach((s) => s());
+  await live({}, (m) => { m.svc.status = statusFake(verified({ mode: 'maintenance', off: ['swap'] }), () => false, false); });
+  expect(gate()).toBe('New swaps are off.'); expect(row('poolAdd').textContent).toContain('We are checking.');
+  cleanup(); m6Stops.splice(0).forEach((s) => s());
+  await live({}, (m) => { m.svc.status = statusFake({ kind: 'unverified', reason: 'unreachable' }, () => false, false); });
+  expect(gate()).toBe('New swaps are off.');
+  cleanup(); m6Stops.splice(0).forEach((s) => s());
+  await live({ conn: 'offline' }, (m) => { m.svc.status = statusFake(verified(), () => false, false); });
+  expect(gate()).toBe('New swaps are off.');
+});
+test('no pool: swaps and deposits are off, and nobody is told they can withdraw', async () => {
+  await live({}, snapshots('noPool', 'noPool', 'noPool', { pool: 'none', state: null }));
+  expect(now().textContent).toBe('Off right now: swaps, pool deposits. The rest is open.');
+  expect(gate()).toBe('New swaps are off.'); expect(row('poolAdd').textContent).toContain('You cannot add to the pool right now.');
+  expect(document.body.textContent).not.toContain('You can still withdraw');
+});
+test('settings that do not match the live network: nothing is called open', async () => {
+  await live({}, snapshots('config', 'config', 'config', { selfCheckProblems: ['USDT not configured'] }));
+  expect(now().textContent).toBe('This app does not match the network, so nothing new can start.');
+  expect(gate()).toBe('New swaps are off.');
+});
+test('a price check that stops swaps also stops the first line from saying open', async () => {
+  await live({}, snapshots(null, null, null, { integrity: { block: 'mismatch' } }));
+  expect(now().textContent).toBe('A price check has stopped swaps and pool changes for now.');
+});
+test('offline: no row says that something can start, and the first line agrees', async () => {
+  await live({ conn: 'offline' }, snapshots('offline', 'offline', 'offline'));
+  expect(gate()).toBe('New swaps are off.'); expect(row('poolAdd').textContent).toMatch(/You cannot add to the pool right now\.$/);
+});
+test('a shared link that may not approve: the Approvals row and the moves say so too', async () => {
+  await live({ approvalsAllowed: false });
+  expect(now().textContent).toBe('You cannot approve on Polkadex right now. See Network checks below.');
+  expect(document.body.textContent).toContain(t('shell.pathGateway'));
+  expect(document.body.textContent).not.toContain('This app supports the network version.');
+  for (const d of ['in', 'out'] as const) { expect(dir(d).dataset.state).toBe('paused'); expect(dir(d).textContent).toContain('This copy of the app cannot approve.'); }
+  expect(gate()).toBe('New swaps are off.');
+});
+test('the preview says it is not open yet, in the Approvals row too', async () => {
+  await live({ configOk: false });
+  expect(document.body.textContent).toContain(t('shell.previewClosed'));
+  expect(document.body.textContent).not.toContain('You can still withdraw');
+});
+test('a limited test is never called open to all', async () => {
+  await live({}, () => {}, { ...TESTNET, trial: { wallets: [], maxSwapUsdt: 1n } });
+  expect(now().textContent).toBe('This is a limited test. Only approved wallets can swap or add to the pool.');
+});
+
 test('status file normal with nothing off says nothing is off', async () => {
   await page();
   expect(row('file').textContent).toContain(t('status.file.none')); expect(row('file').textContent).not.toContain('Switched off');
@@ -95,9 +217,9 @@ test.each(['schema', 'sig', 'future', 'rollback', 'network', 'noKeys', 'unreacha
   await page({ status: { kind: 'unverified', reason }, allowed: () => false });
   expect(row('file').textContent).toContain(t(`status.file.unverified.${reason}`)); expect(row('file').textContent).not.toMatch(/number/i);
 });
-test('the release notes link comes from config; a null placeholder reads as not published', async () => {
+test('the release notes link comes from config; without one there is no row', async () => {
   await page();
-  expect(row('notes').textContent).toContain(t('status.notes.none')); expect(within(row('notes')).queryByRole('link')).toBeNull();
+  expect(row('notes')).toBeNull();
   cleanup(); m6Stops.splice(0).forEach((s) => s());
   await page({ net: { ...TESTNET, release: { notesUrl: 'https://example.org/notes', publishUrl: null } } });
   const link = within(row('notes')).getByRole('link', { name: t('status.notes.link') });
