@@ -12,6 +12,7 @@ import { FEATURES, type Feature } from '../../core/status/statusFile.ts';
 import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
 import { amountText, limitVars } from '../swap/format.ts';
 import { noSub } from '../../ui/noSub.ts';
+import { ChevronIcon } from '../../ui/icons.tsx';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
 
 const NO_SNAPSHOT = (): null => null;
@@ -126,7 +127,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
                   {file.blockedCountries && <span className="dd-note">{t('status.file.countries', { list: file.blockedCountries.map((c) => COUNTRY_NAMES.of(c)).join(', ') })}</span>}
                   {file.messageKey && <span className="dd-note">{tKey(file.messageKey, {}, 'status.noMessage')}</span>}
                   <details className="details tech">
-                    <summary>{t('status.error.details')}</summary>
+                    <summary>{t('status.error.details')}<ChevronIcon className="chev" /></summary>
                     <p className="small">{t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.signed })}</p>
                   </details>
                 </>
@@ -150,7 +151,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
             <dd>
               <p className="status-error">{t(svc.connectionError.key)}</p>
               <details className="details tech">
-                <summary>{t('status.error.details')}</summary>
+                <summary>{t('status.error.details')}<ChevronIcon className="chev" /></summary>
                 <pre className="call">{svc.connectionError.detail}</pre>
               </details>
             </dd>
