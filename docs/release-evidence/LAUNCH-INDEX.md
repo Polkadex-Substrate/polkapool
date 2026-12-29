@@ -1,37 +1,49 @@
 # Launch evidence index
 
-For issue #112. State on 2026-12-23, main at f6da2a8, testnet at v0.19.0
-(93bb86a). One row per launch gate: what is proved, where the proof is, what
-is missing and which role supplies it. Update the row when its evidence lands.
-"Proved" means on the named build only. A new release needs the live rows again.
+For [#112](https://github.com/Polkadex-Substrate/polkapool/issues/112).
+Snapshot on 28 Dec 2026. Code references use main at `9ba49fa`. The testnet
+candidate is v0.22.0-testnet (`2de21a2`). Check each result against its own
+build. Repeat the live checks when the candidate changes.
 
 Keep figures, names, addresses of people and signing details out of this file.
 
 ## Testnet gate
 
-| Gate | Proved | Missing | Role |
+| Gate | Evidence | Still needed | Role |
 |---|---|---|---|
-| Five green days (#157, #228) | Earlier releases passed on single days. The 22 Dec check on v0.19.0 failed on one late transfer, since delivered (#104) | Five PASS days in a row on one release | Time |
-| Swaps, pool and fees (#103) | Swap both ways, add, withdraw, fees and one submission per approval on v0.16.0, with a test wallet on desktop | The same on the launch candidate, with real wallet extensions and on a phone | Tester |
-| Bridge transfers (#104) | Ten tUSDT moves each way on 19 Dec. One tUSDT and one PDEX move out on 22 Dec, about 4 minutes each | PDEX into Polkadex, recovery drills, live check of screens | Tester, operator |
-| Relayer recovery (#104) | Cause of the late transfer found and the transfer delivered | Recovery without a manual rescan, on testnet and then mainnet | Chain team |
-| Halt and rollback (#106) | Halt, reopen and a swap after reopening, 11 Dec | Rollback and return during a halt, and swap refusal on screen | Operator, key holders |
-| Release screens (#98) | 234 simulated captures in CI at f6da2a8. Code review of the screens on 23 Dec | Live captures and design approval on the candidate | Operator, design |
-| No wallet found (#466) | Detection and guidance with simulated wallets | Three extensions: locked, unlocked and newly installed | Tester |
+| Five green days (#157) | [Daily record](https://github.com/Polkadex-Substrate/polkapool/issues/157) maintained by the check from #228 | Verify five consecutive UTC dates on the same build and all linked checks. A failed or missing day or a new build resets the count | Release operator |
+| Swaps, pool and fees (#103) | Desktop checks on v0.16.0 | Check both swap directions, deposits, withdrawals, fees, balances, finality and recovery without repeat submission on the candidate | Tester |
+| Bridge transfers (#104, #105) | Earlier two-way tUSDT sample. [Two-step sell retained](https://github.com/Polkadex-Substrate/polkapool/issues/105#issuecomment-7975420633) | Verify ten deliveries each way on the candidate, inbound PDEX, recovery and live screens. Decide each PDEX direction separately | Tester, operator, CEO |
+| Relayer recovery (#104) | Testnet recovery procedure updated on 23 Dec | Verify automatic recovery and no duplicate delivery in the operator drill. Check mainnet separately | Chain team |
+| Halt and rollback (#106) | [Testnet drills accepted](https://github.com/Polkadex-Substrate/polkapool/issues/106#issuecomment-8133756177), including rollback on v0.21.0 and swap refusal | Closed on testnet. The Status image and transfer attempt during a halt were not captured | Release operator |
+| Release screens (#98) | [Candidate review](https://github.com/Polkadex-Substrate/polkapool/issues/98#issuecomment-8170094099) covers a sample. The full simulated set at f6da2a8 belongs to an older build | Repeat the [inventory](../QUALITY.md#release-screen-inventory), check screen 29 separately, record screen-reader speech and complete design review | Release operator, design |
+| Wallets and devices (#103, #466, #112) | Simulated wallet detection and guidance | Capture all three extensions locked, unlocked and newly installed at phone and desktop widths. Check detection without reloading and record the wallet matrix. Check phone flows and performance on real devices | Tester |
+| Country switch (#509) | #510 adds the switch with an empty list | Release together with the links in #508. Only then rehearse turning one country off and back on. Verify Help and terms explain the country check | Release operator, product owner |
 
 ## Mainnet
 
-| Gate | Proved | Missing | Role |
+The preview (#488) cannot sign. The limited test (#490, #507) restricts swaps
+and deposits to listed wallets. Transfers stay off during the trial. The
+launch evidence still needs the transfer checks below.
+
+| Gate | Evidence | Still needed | Role |
 |---|---|---|---|
-| Configuration (#110) | Release guard blocks a mainnet build with open values | Five values: minimum runtime, USDT asset, LP token, status keys, swap cap | Chain team, product owner |
+| Configuration (#110) | [Network settings](../../src/config/networks.ts) pin the minimum runtime. The trial limit is separate from the price check | Verify USDT, the LP token and status keys. Supply an independent price check or an approved single-source swap cap. Record sources and pass the [guard](../../src/config/validate.ts) | Chain team, product owner |
 | USDT asset, route and pool (#134) | Decisions recorded | Registration, route and seeding on chain | Chain team, Council |
-| Ethereum contracts (#136, #160) | Contract change reviewed for Sepolia | Install the daily cap on Sepolia, prove a held payout can be sent again, then the mainnet addresses | Chain team |
-| Status signers (#113) | Signers chosen | Key ceremony, first signed file, halt and rollback rehearsal | Key holders, operator |
+| Status signers (#113) | Signers chosen | Complete the mainnet key ceremony. Verify separate keys, the first signed status file and deployment separation. Rehearse halt, rollback and reopening on mainnet | Key holders, operator |
 | Release tag | Release signer key is in the repository (#354) | Signed mainnet tag on a build that passes the guard | Operator |
-| Rehearsal (#112) | Repeat build check passes in CI | The same digest on two machines, full mainnet dry run | Operator |
+| Rehearsal (#112) | Repeat build check passes in CI | Match `filesDigest` on two machines and record the mainnet guards and full dry run | Operator |
+| Legal and support (#116) | Pool wording approved and history checked on 22 Dec. #508 adds terms and support links | Verify final terms and support in the selected build, confirm mailbox ownership and [check the name and logo](https://github.com/Polkadex-Substrate/polkapool/issues/116#issuecomment-8110926951) | Product owner, counsel |
+| Explorer links (#123) | Mainnet account and final transaction links added in #480. Testnet keeps the copy action | Check known accounts and transactions from the app, including a mainnet swap after launch | Tester |
+
+## Transfer checks for launch
+
+| Gate | Evidence | Still needed | Role |
+|---|---|---|---|
+| Ethereum contracts (#136, #160) | Contract change reviewed for Sepolia | Confirm the cap installation on Sepolia. Wait for the five-day count before testing that a held payout completes exactly once after reset. Verify the remaining amount and send limit in the app and record mainnet contract ownership | Chain team, maintainer |
+| Bridge review (#112) | Testnet checks tracked on #104 | Attach an independent bridge security review and verify mainnet route settings under #110 | Independent reviewer, chain team |
 | Bandwidth and fee (#245, #169) | Fee decided. The first paid period is covered (24 Dec) | Start the period just before the first transfer. Review the fee on real volume before it ends | Product owner |
-| Legal and support (#116) | Pool wording approved 22 Dec. History scan clean over 2,218 commits | Where the approved terms appear, support mailbox and its owner, check in the selected build | Product owner, counsel |
-| Explorer links (#123) | Page format checked on the live explorer, 23 Dec | A known mainnet swap opened from the app after launch | Tester |
+| Fees and delivery times (#502, #104) | The review shows an estimate. [Timing policy agreed](https://github.com/Polkadex-Substrate/polkapool/issues/114#issuecomment-8133754843) | Compare the fee with real Ethereum wallets and decide the margin. Measure both directions in mainnet tests and update the estimates | Tester, maintainer, product owner |
 
 ## Not needed for launch
 
