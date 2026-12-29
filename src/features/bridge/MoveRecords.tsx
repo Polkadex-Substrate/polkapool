@@ -118,7 +118,23 @@ function WalletImport({ c, asset, chain }: { c: MoveController | null; asset: Mo
  */
 export function MoveProgress({ svc, c, record, inHistory = false, keptNote = false, unchecked: uncheckedRow, onChecked }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean; keptNote?: boolean; unchecked?: boolean; onChecked?: (id: string) => void }) {
   const live = !record;
-  const s = useSyncExternalStore(c && live ? c.subscribe : noSub, c && live ? c.getSnapshot : noSnapshot, c && live ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
+  const s = useSyncExternalStore(c && live ? c.subscribe : noSub, c && live ? c.getSnapshot : noSnapshot, c && live ? c.getSnapshot : noSnapshot);
+  const initial = record ?? s?.record;
+  const [repaired, setRepaired] = useState<MoveRecord | null>(null);
+  useEffect(() => {
+    setRepaired(null);
+    if (!inHistory || !c || !record || typeof c.repairFinished !== 'function') return;
+    if (record.form.direction !== 'out' || !finalMove(record) || record.state === 'unreadable'
+      || !record.hash || record.finalSource || record.ended || pinMismatch(record, svc.net)) return;
+    let active = true;
+    void c.repairFinished(record.id).then(() => {
+      if (!active) return;
+      const next = c.getSnapshot().history.find((v) => v.id === record.id);
+      if (next) setRepaired(next);
+    });
+    return () => { active = false; };
+  }, [c, inHistory, record, svc.net]);
+  const r = repaired ?? initial;
   const heading = useRef<HTMLHeadingElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   const saving = useRef<{ hash: string | null } | null>(null);
