@@ -6,7 +6,7 @@ import { connection, open } from './support/fixtures.ts';
 import { expect, NET, test } from './support/flowFixtures.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const) {
+for (const [width, scale] of [[1280, 1], [1280, 2], [390, 1], [390, 2], [320, 1], [320, 2], [521, 2]] as const) {
   test(`Move wallet connections at ${width}px with ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false, true);
