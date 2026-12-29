@@ -123,3 +123,12 @@ test('the definition-list checker names each kind of breach', () => {
   ]);
   document.body.innerHTML = '';
 });
+
+test.each([verified(), verified({ off: ['swap'] })])('connection and action states precede a single endpoint in diagnostics', async status => {
+  await page({ status });
+  const terms = Array.from(document.querySelectorAll('dt')).map(el => el.textContent);
+  expect(terms.slice(0, 2)).toEqual([t('status.row.connection'), t('status.row.newOps')]);
+  expect(terms).toContain(t('status.row.checks'));
+  expect(terms).toContain(t('status.row.runtimeCheck'));
+  expect(document.body.textContent?.split('wss://x')).toHaveLength(2);
+});
