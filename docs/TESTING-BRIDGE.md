@@ -760,7 +760,8 @@ A pending move cannot be replaced by another send from this controller.
 Without the move capability, the route choices are disabled. Once connected
 to a spec 393 fixture, check for "Needs the next network upgrade. Not open yet."
 
-- **Guided routes.** In Swap, expand "Guided routes". In "From", choose
+- **Guided routes.** In Swap, expand
+  "Buy or sell PDEX with your Ethereum wallet". In "From", choose
   "tUSDT on Sepolia" for the buy route or "PDEX on Polkadex testnet" for
   the sell route. Check that "To" selects the other balance. Choosing the
   destination first must also set the source. Check both route flags

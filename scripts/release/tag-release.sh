@@ -82,6 +82,10 @@ case "$TAG" in
 esac
 [ "$NETWORK" = "$WANT" ] || die "$TAG says ${TAG##*-} but dist/ was built for $NETWORK"
 
+# The app shows this number (footer, Status, problem reports): it must be the release's.
+SHOWN="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' dist/version.json | head -1)"
+[ "$TAG" = "v$SHOWN-${TAG##*-}" ] || die "$TAG but the app would show version ${SHOWN:-none}. Set the release's number in package.json first (docs/RELEASE.md section 6a), merge it, build again"
+
 HEAD_FULL="$(git rev-parse HEAD)"
 case "$HEAD_FULL" in
   "$BUILT"*) ;;

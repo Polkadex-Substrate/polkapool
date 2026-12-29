@@ -40,6 +40,13 @@ function grade(text: string): number {
   return 0.39 * words.length / sentences.length + 11.8 * total / words.length - 15.59;
 }
 
+test('one word for a wallet: the app says connect, on Swap, on the estimate and in the name of the guided routes', () => {
+  expect(COPY['swap.cta.connect']).toBe(COPY['move.connectPolkadex']);
+  expect(COPY['move.estimateWallet']).toBe('Connect your wallet to check the fees.');
+  expect(COPY['route.group']).toBe('Buy or sell PDEX with your Ethereum wallet');
+  expect(grade(COPY['route.group'])).toBeLessThanOrEqual(5);
+  for (const [key, text] of Object.entries(COPY)) if (!key.startsWith('move.')) expect(text, key).not.toMatch(/\b[Ll]ink (your |a )?wallet/);
+});
 test('Swap actions stay at grade five for each displayed token', () => {
   for (const label of [COPY['swap.cta.connect'], COPY['swap.cta.enterAmount'],
     ...['PDEX', 'USDT', 'tUSDT'].map(asset => t('swap.cta.insufficient', { asset }))]) {

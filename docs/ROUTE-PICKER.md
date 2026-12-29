@@ -8,7 +8,7 @@ is still open.
 
 ## Current implementation
 
-Under **Guided routes**, the From and To groups cover the two existing
+Under **Buy or sell PDEX with your Ethereum wallet**, the From and To groups cover the two existing
 guided journeys. Choosing either balance sets its counterpart. Changing
 direction starts a fresh amount. A paused direction remains visible with
 its reason. An active review, transfer or saved swap keeps its tracker.

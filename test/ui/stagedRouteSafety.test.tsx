@@ -209,6 +209,34 @@ test('a rejected staged swap releases the route choice', async () => {
   expect(guided('buy').disabled).toBe(false);
 });
 
+test.each(['walletRejected', 'finalized'] as const)('after a guided Buy swap that ended with %s without an exchange, the arrival guidance is back', async type => {
+  const { m, user, dialog } = await stageReview('buy');
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  expect(screen.queryByText(t('move.arrivedForSwap'))).toBeNull();
+  await act(async () => {
+    const h = m.f.sent[0]!.h;
+    if (type === 'walletRejected') h.emit({ type });
+    else { h.onSentBlock?.(10); h.onTxHash?.(`0x${'ab'.repeat(32)}`); h.emit({ type, blockHash: '0x01', outcome: { ok: false, code: 'x' } } as never); }
+    await flush();
+  });
+  expect(screen.getByText(t('move.arrivedForSwap'))).toBeTruthy();
+  expect(screen.getByText(t('route.buyApproval'))).toBeTruthy();
+});
+
+test('a guided Buy swap that was sent and then called invalid is not announced as fresh: it is checked first', async () => {
+  const { m, user, dialog } = await stageReview('buy');
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  await act(async () => {
+    const h = m.f.sent[0]!.h;
+    h.onSentBlock?.(10); h.onTxHash?.(`0x${'ab'.repeat(32)}`); h.emit({ type: 'pool', status: 'Invalid' });
+    await flush();
+  });
+  expect(screen.queryByText(t('move.arrivedForSwap'))).toBeNull();
+  expect(screen.queryByText(t('route.buyApproval'))).toBeNull();
+});
+
 test.each(['buy', 'local', 'edit', 'account', 'late failure'])('ignore a superseded Sell lookup after %s', async next => {
   const { m, user } = await select('sell');
   const move = m.services().move!;

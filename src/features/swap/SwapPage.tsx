@@ -298,6 +298,8 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
   const phase = walletPhase(w);
   const q = s.quote;
   const impactLevel = q ? impactLevelOf(q.impactBps, net.limits) : null;
+  // It stays while the price of the same trade is read again: the button stays too, so nothing jumps.
+  const warned = impactLevel !== null && impactLevel !== 'none';
   const cta = swapCta({ wallet: phase, hasAccount: !!w?.selected, text: s.form.text, amountValid: s.amount.ok, issues: s.reviewWait ? [] : s.preflight.issues, impactLevel });
   const fields = fieldTexts({ kind: s.form.kind, text: s.form.text, quote: q, decimalsIn: decimalsOf(net, from), decimalsOut: decimalsOf(net, to) });
 
@@ -392,12 +394,17 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
 
+      {/* Said before the button and before a wallet is connected, never only inside the details row. */}
+      {warned && <div id="swap-impact" aria-busy={s.quoteView === 'updating'} className="impact">
+        <p className="warn">{t('swap.impactWarn', { x: percentText(q!.impactBps) })}</p>
+      </div>}
+
       <div className="cta-bar">
         <button
           type={cta.action === 'review' ? 'submit' : 'button'}
           className={cta.tone === 'danger' ? 'btn btn-cta btn-danger' : 'btn btn-cta'}
           disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined}
-          aria-describedby={empty ? 'swap-next-step' : text ? 'swap-issue' : undefined}
+          aria-describedby={empty ? 'swap-next-step' : [text && 'swap-issue', warned && 'swap-impact'].filter(Boolean).join(' ') || undefined}
           onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget, () => c.routeReady(routeAllows)) : undefined}
         >
           {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}

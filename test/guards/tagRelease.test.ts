@@ -18,7 +18,7 @@ const GIT = sh('git');
 const DIGEST = 'a'.repeat(64), SBOM = 'b'.repeat(64), VERSION_ID = '0a1b2c3d-1111-2222-3333-444455556666';
 
 let n = 0;
-interface Opts { network?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean; gpgSignDefault?: boolean; ssh?: boolean; noRemote?: boolean; signers?: 'key' | 'none' | 'empty' | 'other' }
+interface Opts { network?: string; version?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean; gpgSignDefault?: boolean; ssh?: boolean; noRemote?: boolean; signers?: 'key' | 'none' | 'empty' | 'other' }
 function repo(o: Opts = {}) {
   const dir = join(TMP, `r${++n}`), bin = join(dir, 'bin'), log = join(dir, 'git.log');
   mkdirSync(join(dir, 'repo/scripts/release'), { recursive: true }); mkdirSync(bin, { recursive: true });
@@ -34,9 +34,11 @@ function repo(o: Opts = {}) {
   if (!o.noDist) {
     mkdirSync(join(root, 'dist'), { recursive: true });
     const network = o.network ?? 'polkadex-testnet';
+    // The number the app shows: the testnet fixtures are v0.1.0, the mainnet ones v1.0.0.
+    const version = o.version ?? (network === 'polkadex' ? '1.0.0' : '0.1.0');
     const commit = o.commitInDist === undefined ? full.slice(0, 12) : o.commitInDist;
-    writeFileSync(join(root, 'dist/version.json'), JSON.stringify({ name: 'polkapool', version: '0.1.0', commit, network }, null, 2) + '\n');
-    writeFileSync(join(root, 'dist/release-manifest.json'), JSON.stringify({ v: 1, name: 'polkapool', version: '0.1.0', commit, network, algorithm: 'sha256', filesDigest: DIGEST, ...(o.noSbom ? {} : { sbom: { path: 'sbom.cdx.json', sha256: SBOM, generator: 'npm 10.9' } }), files: [] }, null, 2) + '\n');
+    writeFileSync(join(root, 'dist/version.json'), JSON.stringify({ name: 'polkapool', version, commit, network }, null, 2) + '\n');
+    writeFileSync(join(root, 'dist/release-manifest.json'), JSON.stringify({ v: 1, name: 'polkapool', version, commit, network, algorithm: 'sha256', filesDigest: DIGEST, ...(o.noSbom ? {} : { sbom: { path: 'sbom.cdx.json', sha256: SBOM, generator: 'npm 10.9' } }), files: [] }, null, 2) + '\n');
   }
   const key = join(dir, 'key');
   if (o.ssh) {
@@ -180,6 +182,24 @@ describe('tag-release.sh refuses, and creates no tag', () => {
     expect(res.code).toBe(1);
     expect(res.out).toMatch(/FAIL tag-release: v0\.1\.0-mainnet says mainnet but dist\/ was built for polkadex-testnet/);
     none(r, 'v0.1.0-mainnet');
+  });
+  test('the tag and the version the app shows are the same number', () => {
+    const r = repo({ signingKey: true });
+    for (const bad of ['v0.2.0-testnet', 'v0.1.1-testnet', 'v1.0.0-testnet']) {
+      const res = r.run([bad]);
+      expect(res.code, bad).toBe(1);
+      expect(res.out).toContain(`FAIL tag-release: ${bad} but the app would show version 0.1.0`);
+      expect(res.out).toContain('package.json');
+      none(r, bad);
+    }
+    expect(r.run(['v0.1.0-testnet']).code).toBe(0);
+  });
+  test('package.json, its lock file and the notes say the same version, and it is past the old fixed 0.1.0', () => {
+    const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')), lock = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'));
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.version).not.toBe('0.1.0');
+    expect([lock.version, lock.packages[''].version]).toEqual([pkg.version, pkg.version]);
+    expect(readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8')).toContain('npm version --no-git-tag-version');
   });
   test('dist/ missing, or built from another commit than HEAD, or the tree not clean', () => {
     const noDist = repo({ noDist: true }).run(['v0.1.0-testnet', VERSION_ID]);
@@ -386,7 +406,7 @@ exit 0
     expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet was not made by tag-release\.sh \(its message does not name this commit and network\)/);
   });
   test('mainnet: a testnet tag does not open a mainnet deploy', () => {
-    const r = repo({ network: 'polkadex-testnet', ssh: true });
+    const r = repo({ version: '1.0.0', network: 'polkadex-testnet', ssh: true });
     expect(r.run(['v1.0.0-testnet']).code).toBe(0);
     expect(r.check('mainnet').out).toMatch(/FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/);
   });

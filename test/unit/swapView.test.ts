@@ -27,7 +27,7 @@ describe('swapCta: the primary button', () => {
       expect(swapCta({ ...ready, wallet: 'none', hasAccount: false, issues: [block(code)] })).toMatchObject({ key: 'nav.swap', disabled: true });
     }
   });
-  test('wallets installed but none connected (or still loading, or no account chosen): "Link wallet", enabled', () => {
+  test('wallets installed but none connected (or still loading, or no account chosen): "Connect your Polkadex wallet", enabled', () => {
     for (const w of ['disconnected', 'loading'] as const) {
       expect(swapCta({ ...ready, wallet: w, hasAccount: false })).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
     }
@@ -67,7 +67,7 @@ describe('swapCta: the primary button', () => {
   test('wallet state outranks amount and issues: a disconnected user is never told about balances', () => {
     expect(swapCta({ ...ready, wallet: 'disconnected', hasAccount: false, issues: [block('notEnough', { asset: { text: 'PDEX' } })] }).key).toBe('swap.cta.connect');
   });
-  test('environment blocks come before the wallet phase: never an enabled "Link wallet" when swapping is impossible', () => {
+  test('environment blocks come before the wallet phase: never an enabled "Connect your Polkadex wallet" when swapping is impossible', () => {
     const phases: Array<Pick<CtaInput, 'wallet' | 'hasAccount'>> = [
       { wallet: 'none', hasAccount: false }, { wallet: 'loading', hasAccount: false },
       { wallet: 'disconnected', hasAccount: false }, { wallet: 'connected', hasAccount: false },
@@ -95,7 +95,7 @@ describe('swapCta: the primary button', () => {
     expect(COPY).not.toHaveProperty(['swap.cta.getWallet']);
     const keys = ['nav.swap', 'swap.cta.connect', 'swap.cta.enterAmount', 'swap.cta.insufficient', 'swap.cta.impactHigh', 'swap.review'] as const;
     for (const k of keys) expect(COPY[k]).toBeTruthy();
-    expect(COPY['swap.cta.connect']).toBe('Link wallet');
+    expect(COPY['swap.cta.connect']).toBe('Connect your Polkadex wallet');
     expect(COPY['swap.cta.enterAmount']).toBe('Type an amount');
     expect(COPY['swap.cta.insufficient'].replace('{asset}', 'PDEX')).toBe('Not enough PDEX');
     expect(COPY['swap.cta.insufficient'].replace('{asset}', 'tUSDT')).toBe('Not enough tUSDT');

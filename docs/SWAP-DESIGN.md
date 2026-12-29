@@ -27,7 +27,7 @@ and disconnected form at both sizes with normal and double text. It uses a simul
 
 Start with the network modes, Swap heading, settings, the two token fields
 and the direction switch. Group the two longer buy and sell paths under
-**Guided routes**. Keep the existing route availability checks. A blocked
+**Buy or sell PDEX with your Ethereum wallet**. Keep the existing route availability checks. A blocked
 route must still say why. Leave the mode names and route model to #225.
 
 | Today | Proposed behavior |
@@ -54,7 +54,7 @@ amount, token choice and direction when the picker closes.
 
 | Form | Empty or incomplete | Amount entered, wallet missing | Ready |
 | --- | --- | --- | --- |
-| Swap | Swap, disabled with Type an amount | Link wallet | Review swap |
+| Swap | Swap, disabled with Type an amount | Connect your Polkadex wallet | Review swap |
 | Pool deposit | Add liquidity, disabled | Connect wallet | Review what you add |
 | Pool withdrawal | Withdraw, disabled | Connect wallet | Review what you withdraw |
 | Move | Review move, disabled | Connect wallet for the required network | Review move |

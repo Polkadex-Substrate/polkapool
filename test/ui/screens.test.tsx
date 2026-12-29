@@ -419,6 +419,50 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect((d.getByRole('button', { name: COPY['swap.impactConfirm'] }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  const priceWarning = () => document.querySelector<HTMLElement>('.swap-form .impact');
+  test.each([
+    ['small', '10', null], ['noticeable', '130', 'impact'], ['very high', '450', 'impact'], // amber at every level (docs/DESIGN.md)
+  ])('a %s price change is said in a box above the button, before any wallet is connected', async (_name, amount, look) => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await user.type(screen.getByLabelText(/You pay/), amount);
+    await settle(m.timers);
+    const box = priceWarning();
+    if (look === null) { expect(box).toBeNull(); return; }
+    expect(box!.className).toBe(look);
+    expect(box!.textContent).toMatch(/^This trade changes the price by \d+\.\d+%\. Check the amount\.$/);
+    expect(box!.closest('details')).toBeNull();
+    const button = cta(COPY['swap.cta.connect']);
+    expect(box!.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.getAttribute('aria-describedby')).toContain(box!.id);
+    // A new amount takes the old warning away until its own price is known.
+    await user.clear(screen.getByLabelText(/You pay/));
+    expect(priceWarning()).toBeNull();
+  });
+  test('the box stays with a connected wallet, and the review still asks for the amount again', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '450');
+    await settle(m.timers);
+    expect(priceWarning()!.className).toBe('impact');
+    expect(cta(COPY['swap.cta.impactHigh']).getAttribute('aria-describedby')).toContain(priceWarning()!.id);
+    // A new block asks for the price again: the box stays until the new figure is there, as the button does.
+    const release = m.f.holdQuotes();
+    await act(async () => { m.f.emitHead(11); await flush(); });
+    expect(screen.getAllByText(COPY['value.updating']).length).toBeGreaterThan(0);
+    expect(priceWarning()!.className).toBe('impact');
+    expect(cta(COPY['swap.cta.impactHigh']).getAttribute('aria-describedby')).toContain(priceWarning()!.id);
+    await act(async () => { release(); await flush(); });
+    await settle(m.timers);
+    await user.click(cta(COPY['swap.cta.impactHigh']));
+    expect((within(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] })).getByRole('button', { name: COPY['swap.impactConfirm'] }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test('details row: rate, least received, price change, protection, fees; the gear opens price protection by keyboard', async () => {
     const user = userEvent.setup();
     const m = mount();
@@ -494,7 +538,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(document.activeElement).toBe(custom);
   });
 
-  test('approvals off (shared path gateway): the button never offers "Link wallet"', async () => {
+  test('approvals off (shared path gateway): the button never offers "Connect your Polkadex wallet"', async () => {
     const user = userEvent.setup();
     mount({ pathGateway: true });
     await settle();

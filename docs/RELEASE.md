@@ -753,6 +753,15 @@ To run the same reads on your Mac, in a checkout of main: `git fetch main --tags
 
 ## 6a. Tag the release
 
+**The version number comes first.** The app shows the version of `package.json` in the footer, on the Status page and in problem
+reports, so it must be the number of the release. In a pull request before the release build, for example for v0.24.0:
+
+```
+npm version --no-git-tag-version 0.24.0
+```
+
+This changes `package.json` and `package-lock.json` only. `tag-release.sh` refuses a tag with another number.
+
 Make the release tag BEFORE the deploy, on your Mac, from the clean checkout
 the release was built from (run `scripts/release/build.sh` first; it writes the
 `dist/` the tag describes). The Cloudflare version id does not exist yet, so the
@@ -1259,7 +1268,8 @@ before the deploy. Logs: `env.mainnet.observability` keeps only the Worker's own
 console lines and turns Cloudflare's invocation logs off (they hold each
 visitor's full IP, location and headers; docs/DECISIONS.md 270). Never turn
 them on for mainnet; testnet keeps them. The deploy refuses a mainnet release without it
-(`scripts/release/check-tag.sh mainnet`):
+(`scripts/release/check-tag.sh mainnet`). For v1.0.0 the version in `package.json` is 1.0.0 first, by pull request (section 6a); testnet
+tags of that commit are then v1.0.0-testnet too:
 
 ```
 cd ~/Projects/Polkadex/polkapool

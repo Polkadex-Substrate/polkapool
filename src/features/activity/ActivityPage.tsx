@@ -130,7 +130,7 @@ export function ActivityPage() {
   const notKept = !moveKept || svc?.activity.unreadableKept === false;
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null), [importAttempt, setImportAttempt] = useState(0);
-  const [importFailed, setImportFailed] = useState(false);
+  const [importFailed, setImportFailed] = useState(false), [failedHere, setFailedHere] = useState(false);
   const [reading, setReading] = useState(false);
   const importVersion = useRef(0), importServices = useRef(svc);
   const importInput = useRef<HTMLInputElement>(null);
@@ -161,6 +161,8 @@ export function ActivityPage() {
   }), [router, endRead]);
 
   const account = w?.selected?.address ?? null;
+  // The message is about the file and stays. Only the empty state belongs to the account shown.
+  useLayoutEffect(() => { setFailedHere(false); }, [account]);
   const hash = svc?.hash ?? null;
   // Memoised so the two effects below run when the history changes, not on every render (UI-18 4.3).
   const list = useMemo(() => (account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty), [records, account, hash]);
@@ -219,7 +221,7 @@ export function ActivityPage() {
     // Every check runs before anything is stored, so "Nothing was added" is true on each line.
     // No text from the file is ever shown.
     const fail = (key: 'tooLarge' | 'unreadable' | 'wrongNetwork' | 'wrongVersion', vars: Record<string, string> = {}): void => {
-      setImportFailed(true); setImportMessage(t(`activity.import.${key}`, vars));
+      setImportFailed(true); setFailedHere(true); setImportMessage(t(`activity.import.${key}`, vars));
     };
     let text: string;
     if (file.size > IMPORT_MAX_BYTES) {
@@ -324,7 +326,7 @@ export function ActivityPage() {
           </div>
         </div>
       )}
-      <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty && !importFailed} />
+      <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty && !(importFailed && failedHere)} />
     </section>
   );
 }

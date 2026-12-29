@@ -343,3 +343,6 @@ The decisions in force, in short form. Numbers never change. The full text with 
 313. **Testing and review follow risk: MONEY, NORMAL or LIGHT.**
 314. **The live mainnet app is checked once a day from the first signed mainnet tag; failures and one weekly PASS go to issue 496.**
 315. **The signed status file can stop new operations by country, with an empty list at launch. An unknown country is stopped too while a list is in use. Withdrawals, Activity and tracking never ask.**
+316. **The app shows the number of its release.** Until v0.23.0 it always showed 0.1.0. The tag script refuses a tag that differs from `package.json`.
+317. **A high price change is said in a box above the Swap button, with or without a wallet.** The review still asks to confirm it.
+318. **The Swap button says "Connect your Polkadex wallet".** The CEO chose one word for wallets on 29 December 2026. It replaces "Link wallet" of 304 and stays at grade five.

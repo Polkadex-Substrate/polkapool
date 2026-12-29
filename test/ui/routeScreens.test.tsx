@@ -75,6 +75,11 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'done')]);
   expect(screen.queryByText(t('route.buyApproval'))).toBeNull();
   expect(screen.queryByText(t('move.arrivedForSwap'))).toBeNull();
+  // Back at the form a new Buy can start, so its explanation and its recovery note are there again.
+  await user.click(screen.getByRole('button', { name: t('move.back') }));
+  expect(screen.getByRole('button', { name: t('move.review') })).toBeTruthy();
+  expect(screen.getByText(t('route.buyIntro', names))).toBeTruthy();
+  expect(screen.getByText(t('route.buyRecovery'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.local') }));
   expect(guided('buy').checked).toBe(false);
 });

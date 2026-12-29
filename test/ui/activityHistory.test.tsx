@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import * as services from '../../src/ui/AppServices.tsx';
 import { ActivityPage } from '../../src/features/activity/ActivityPage.tsx';
@@ -62,6 +62,20 @@ test.each(['localRead', 'asideRead', 'localInvalid', 'moveInvalid'] as const)('%
   await screen.findByRole('status', { name: t('activity.importStatus') }); await settle(m);
   expect(empty()).toBeNull();
   if (kind === 'asideRead') expect(screen.getByRole('alert').textContent).toContain('Some saved activity could not be read. The list may be incomplete.');
+});
+
+test('a failed import hides the empty state for the account it was made with, not for the next one', async () => {
+  const m = mountApp({ polkadexAccounts: [{ address: ALICE, name: 'Alice' }, { address: BOB, name: 'Bob' }] }); await open(m);
+  await act(async () => { m.services().wallet!.select(ALICE, 'polkadot-js'); await flush(); });
+  await vi.waitFor(() => expect(empty()).toBeTruthy());
+  await act(async () => { fireEvent.change(screen.getByLabelText(t('activity.import')), { target: { files: [new File(['not json'], 'a.json')] } }); await flush(); });
+  expect(empty()).toBeNull();
+  expect(m.services().wallet!.getSnapshot().selected!.address).toBe(ALICE);
+  const error = () => screen.getByRole('status', { name: 'Activity import status' }).querySelector('p.note-error');
+  expect(error()).toBeTruthy();
+  await act(async () => { m.services().wallet!.select(BOB, 'polkadot-js'); await flush(); });
+  expect(empty()).toBeTruthy();
+  expect(error()).toBeTruthy(); // the message is about the file, so it stays an error
 });
 
 test('a fully loaded empty account gets one accurate empty state covering all activity kinds', async () => {

@@ -28,6 +28,8 @@ export function routeLegs(i: RouteInput): Leg[] {
 }
 
 const ENDED = ['failed', 'rejected', 'invalid', 'dropped'];
+/** A swap that surely exchanged nothing: a new one can be offered. Not "invalid" or "dropped": it may have been sent, so it is checked first. */
+export const swapNeverHappened = (txState: string): boolean => txState === 'rejected' || txState === 'failed';
 /**
  * The route's swap from the saved checkpoint: the live transaction when it is
  * the checkpoint's, else what the read-only check of the saved swap found.

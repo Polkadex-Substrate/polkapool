@@ -65,7 +65,7 @@ Open http://localhost:5173 in the browser with the extension.
 ## 2. Connect the wallet
 
 - [ ] With an empty amount, check that Swap is disabled and shows "Type an amount".
-      After entering a valid amount, click "Link wallet" on Swap or "Connect wallet"
+      After entering a valid amount, click "Connect your Polkadex wallet" on Swap or "Connect wallet"
       in the top bar. Choose "Connect polkadot.js" from the menu.
 - [ ] The extension asks to allow "Polkapool". Allow it.
 - [ ] The top bar shows an account chip with a short address starting with `es`.
