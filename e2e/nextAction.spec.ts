@@ -55,7 +55,7 @@ for (const scale of [1, 2]) for (const width of [320, 390, 1280]) {
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet);
     await page.getByText(COPY['route.group'], { exact: true }).press('Enter');
-    await page.getByRole('group', { name: 'From', exact: true }).getByRole('radio', { name: 'tUSDT on Sepolia' }).press('Space');
+    await page.locator('.guided-routes').getByRole('radio', { name: 'Buy PDEX', exact: true }).press('Space');
     await page.getByRole('button', { name: COPY['move.continueSwap'] }).press('Enter');
     await expect(page.getByRole('heading', { level: 2, name: COPY['nav.swap'], exact: true })).toBeFocused();
     await expect(page.getByText(COPY['move.separate'])).toHaveCount(0);

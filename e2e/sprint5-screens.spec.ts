@@ -378,7 +378,7 @@ test.describe('staged swap recovery', () => {
     await press(page, page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
     await expect(banner.getByRole('button', { name: shortAddress(wallet.address) })).toBeVisible();
     await press(page, page.getByText(COPY['route.group'], { exact: true }));
-    await press(page, page.getByRole('group', { name: 'From', exact: true }).getByRole('radio', { name: 'tUSDT on Sepolia' }), 'Space');
+    await press(page, page.locator('.guided-routes').getByRole('radio', { name: 'Buy PDEX', exact: true }), 'Space');
     const legs = page.getByRole('list', { name: COPY['route.tracker'] }).getByRole('listitem');
     await expect(legs.first()).toContainText(COPY['route.state.done']);
     await expect(legs.last()).toHaveAttribute('aria-current', 'step');

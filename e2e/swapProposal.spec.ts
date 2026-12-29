@@ -25,7 +25,7 @@ for (const width of [320, 1280]) for (const size of [1, 2]) {
     }
     await captureSwap(page, info, width, `empty-${size}x`);
     const routes = page.getByText(COPY['route.group'], { exact: true });
-    const buy = page.getByRole('group', { name: 'From' }).getByRole('radio', { name: 'tUSDT on Sepolia' });
+    const buy = page.locator('.guided-routes').getByRole('radio', { name: 'Buy PDEX', exact: true });
     await expect(buy).toBeHidden();
     await routes.focus(); await page.keyboard.press('Enter'); await expect(buy).toBeVisible();
     await page.keyboard.press('Enter'); await expect(buy).toBeHidden();

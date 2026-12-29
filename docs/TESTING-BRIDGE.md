@@ -761,10 +761,9 @@ Without the move capability, the route choices are disabled. Once connected
 to a spec 393 fixture, check for "Needs the next network upgrade. Not open yet."
 
 - **Guided routes.** In Swap, expand
-  "Buy or sell PDEX with your Ethereum wallet". In "From", choose
-  "tUSDT on Sepolia" for the buy route or "PDEX on Polkadex testnet" for
-  the sell route. Check that "To" selects the other balance. Choosing the
-  destination first must also set the source. Check both route flags
+  "Buy or sell PDEX with your Ethereum wallet". Choose "Buy PDEX" or
+  "Sell PDEX". Each choice says what you pay, what you get and on which
+  network. A closed choice says "Closed." and why. Check both route flags
   (`routeBuy`, `routeSell`) with fixtures. Each staged journey has one
   tracker for both legs (Now, Next, Done, Did not complete). Reload during
   each leg and check that the move resumes from its record and the swap
