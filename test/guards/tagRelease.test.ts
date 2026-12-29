@@ -181,6 +181,24 @@ describe('tag-release.sh refuses, and creates no tag', () => {
     expect(res.out).toMatch(/FAIL tag-release: v0\.1\.0-mainnet says mainnet but dist\/ was built for polkadex-testnet/);
     none(r, 'v0.1.0-mainnet');
   });
+  test('the tag and the version the app shows are the same number', () => {
+    const r = repo({ signingKey: true });
+    for (const bad of ['v0.2.0-testnet', 'v0.1.1-testnet', 'v1.0.0-testnet']) {
+      const res = r.run([bad]);
+      expect(res.code, bad).toBe(1);
+      expect(res.out).toContain(`FAIL tag-release: ${bad} but the app would show version 0.1.0`);
+      expect(res.out).toContain('package.json');
+      none(r, bad);
+    }
+    expect(r.run(['v0.1.0-testnet']).code).toBe(0);
+  });
+  test('package.json, its lock file and the notes say the same version, and it is past the old fixed 0.1.0', () => {
+    const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')), lock = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8'));
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.version).not.toBe('0.1.0');
+    expect([lock.version, lock.packages[''].version]).toEqual([pkg.version, pkg.version]);
+    expect(readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8')).toContain('npm version --no-git-tag-version');
+  });
   test('dist/ missing, or built from another commit than HEAD, or the tree not clean', () => {
     const noDist = repo({ noDist: true }).run(['v0.1.0-testnet', VERSION_ID]);
     expect(noDist.out).toMatch(/FAIL tag-release: dist\/version\.json and dist\/release-manifest\.json not found/);
