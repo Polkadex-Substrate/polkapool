@@ -561,7 +561,7 @@ export class MoveController {
     for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
       const r = this.s.history.find((v) => v.id === id);
       if (!r || (!this.s.unchecked.includes(id)
-        && !(r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended))) continue;
+        && !(r.form.direction === 'out' && finalMove(r) && !!r.hash && !r.finalSource && !r.ended && !pinMismatch(r, this.d.net)))) continue;
       let next: MoveRecord | null;
       try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
       // A stopped controller's readers end here; stop() has already reset the count.
@@ -610,7 +610,7 @@ export class MoveController {
     const next = { ...r };
     // Older finished outbound rows may have a transaction reference but no final block.
     // Recover only that position; a missing/ambiguous lookup leaves state and amounts untouched.
-    if (r.form.direction === 'out' && finalMove(r) && r.hash && !r.finalSource && !r.ended && this.d.session.bridge) {
+    if (r.form.direction === 'out' && finalMove(r) && r.hash && !r.finalSource && !r.ended && !pinMismatch(r, this.d.net) && this.d.session.bridge) {
       const result = await this.d.session.bridge.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
       if ((result.state === 'sent' || result.state === 'failed') && result.block !== undefined) {
         next.finalSource = { hash: r.hash, block: result.block };
