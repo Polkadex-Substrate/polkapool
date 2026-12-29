@@ -91,6 +91,8 @@ in decision 252 (proof in docs/archive/DECISIONS-FULL-2026-12-24.md; the pallet'
 
 ## Every change
 
+- Before changing anything a user sees, read [the UX rules](docs/UX-RULES.md) and
+  [the design system](docs/DESIGN.md). The design system wins where they differ.
 - Run `npm run check` with Node 22. Tests must never send real funds.
 - Report environment-blocked checks accurately. Keep socket integration tests
   enabled in the normal check command even when a sandbox cannot run them.

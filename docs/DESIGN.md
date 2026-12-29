@@ -6,6 +6,9 @@ shows the roles in use. Polkapool follows the 12 December 2026 media kit
 decision for state green and uses flat fills throughout. The Explorer's
 lighter text tints and its website gradient stay out of Polkapool.
 
+Read [the UX rules](UX-RULES.md) shared by every Polkadex product too. Where
+the two differ, this file wins.
+
 ## Colour roles
 
 Give each view one primary action. Use the same meaning on Swap, Pool,
