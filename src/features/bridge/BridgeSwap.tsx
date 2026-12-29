@@ -23,7 +23,7 @@ import { arrivalSpend, bridgeBudget } from '../../core/bridge/amount.ts';
 import type { SwapController } from '../swap/controller.ts';
 import { focusFirst, lostFocus } from '../../ui/focusFallback.ts';
 import { useFocusMoveAfterReview } from '../../ui/focusHooks.ts';
-import { routeLegs, routeMoveOf, swapEnded, swapLegOf, type RouteKind } from './route.ts';
+import { routeLegs, routeMoveOf, swapNeverHappened, swapLegOf, type RouteKind } from './route.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
 import { ChevronIcon, CloseIcon } from '../../ui/icons.tsx';
 
@@ -457,7 +457,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const swapLeg = swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: journeyTx?.record.id ?? null, txState: journeyTx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null });
   // Once the swap of a Buy is done, the form under it starts a new Buy and needs the whole explanation again.
   const buyArrived = stage === 'localIn' || (route === 'buy' && routeMove === 'delivered' && swapLeg !== 'done');
-  const freshSwap = stage === 'localIn' && !restoring && (!journeyTx || swapEnded(journeyTx.state.name)) && c.allowsRoute('in');
+  const freshSwap = stage === 'localIn' && !restoring && (!journeyTx || swapNeverHappened(journeyTx.state.name)) && c.allowsRoute('in');
   const guidance = <>
       {!buyArrived && <p className="muted move-intro">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro')}</p>}
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>

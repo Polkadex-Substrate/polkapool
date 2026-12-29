@@ -452,7 +452,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(priceWarning()!.className).toBe('impact impact-danger');
     expect(cta(COPY['swap.cta.impactHigh']).getAttribute('aria-describedby')).toContain(priceWarning()!.id);
     // A new block asks for the price again: the box stays until the new figure is there, as the button does.
-    const release = m.f.holdPool();
+    const release = m.f.holdQuotes();
     await act(async () => { m.f.emitHead(11); await flush(); });
     expect(screen.getAllByText(COPY['value.updating']).length).toBeGreaterThan(0);
     expect(priceWarning()!.className).toBe('impact impact-danger');

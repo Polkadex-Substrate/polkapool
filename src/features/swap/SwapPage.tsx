@@ -298,7 +298,8 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
   const phase = walletPhase(w);
   const q = s.quote;
   const impactLevel = q ? impactLevelOf(q.impactBps, net.limits) : null;
-  const warned = impactLevel !== null && impactLevel !== 'none' && s.quoteView !== 'updating';
+  // It stays while the price of the same trade is read again: the button stays too, so nothing jumps.
+  const warned = impactLevel !== null && impactLevel !== 'none';
   const cta = swapCta({ wallet: phase, hasAccount: !!w?.selected, text: s.form.text, amountValid: s.amount.ok, issues: s.reviewWait ? [] : s.preflight.issues, impactLevel });
   const fields = fieldTexts({ kind: s.form.kind, text: s.form.text, quote: q, decimalsIn: decimalsOf(net, from), decimalsOut: decimalsOf(net, to) });
 
@@ -394,7 +395,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
       </div>
 
       {/* Said before the button and before a wallet is connected, never only inside the details row. */}
-      {warned && <div id="swap-impact" className={impactLevel === 'confirm' ? 'impact impact-danger' : 'impact'}>
+      {warned && <div id="swap-impact" aria-busy={s.quoteView === 'updating'} className={impactLevel === 'confirm' ? 'impact impact-danger' : 'impact'}>
         <p className="warn">{t('swap.impactWarn', { x: percentText(q!.impactBps) })}</p>
       </div>}
 

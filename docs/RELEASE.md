@@ -1268,7 +1268,8 @@ before the deploy. Logs: `env.mainnet.observability` keeps only the Worker's own
 console lines and turns Cloudflare's invocation logs off (they hold each
 visitor's full IP, location and headers; docs/DECISIONS.md 270). Never turn
 them on for mainnet; testnet keeps them. The deploy refuses a mainnet release without it
-(`scripts/release/check-tag.sh mainnet`):
+(`scripts/release/check-tag.sh mainnet`). For v1.0.0 the version in `package.json` is 1.0.0 first, by pull request (section 6a); testnet
+tags of that commit are then v1.0.0-testnet too:
 
 ```
 cd ~/Projects/Polkadex/polkapool

@@ -230,7 +230,7 @@ test('a guided Buy swap that was sent and then called invalid is not announced a
   await act(async () => { await flush(); });
   await act(async () => {
     const h = m.f.sent[0]!.h;
-    h.onSentBlock?.(10); h.onTxHash?.(`0x${'ab'.repeat(32)}`); h.emit({ type: 'invalid' } as never);
+    h.onSentBlock?.(10); h.onTxHash?.(`0x${'ab'.repeat(32)}`); h.emit({ type: 'pool', status: 'Invalid' });
     await flush();
   });
   expect(screen.queryByText(t('move.arrivedForSwap'))).toBeNull();
