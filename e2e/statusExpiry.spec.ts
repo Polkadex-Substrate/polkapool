@@ -2,6 +2,7 @@
 // Unlike the opt-in fidelity captures, these assertions run in normal CI.
 import { COPY } from '../src/copy/en.ts';
 import { expect, open, test } from './support/fixtures.ts';
+import { test as flowTest } from './support/flowFixtures.ts';
 
 test('an unknown signed message closes new operations without rendering the key', async ({ page, statusHost }) => {
   statusHost.scenario = 'unknownMessage';
@@ -12,7 +13,8 @@ test('an unknown signed message closes new operations without rendering the key'
 });
 
 // CEO decision 2026-11-26 (DECISIONS 262): a status file has no expiry, so an open page stays open.
-test('an open status page stays open a day later and keeps focus: a status file has no expiry', async ({ page, statusHost }) => {
+// Use the seeded chain so the network and pool checks can finish before and after the jump.
+flowTest('an open status page stays open a day later and keeps focus: a status file has no expiry', async ({ page, statusHost }) => {
   statusHost.scenario = 'valid';
   const time = new Date(statusHost.signedAtS * 1000);
   // Start earlier so pauseAt cannot race the advancing installed clock.
@@ -20,12 +22,14 @@ test('an open status page stays open a day later and keeps focus: a status file 
   await page.clock.pauseAt(time);
   await open(page, '/status', COPY['nav.status']);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
+  const reads = statusHost.requests;
   const help = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.help'], exact: true });
   await help.focus();
   await page.clock.fastForward(86_400_000);
   // No expiry: the file still counts at once. The jump also times out the connection, so the clock must run for it to come back.
   await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
   await page.clock.resume();
+  await expect.poll(() => statusHost.requests).toBeGreaterThan(reads);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(help).toBeFocused();
   await expect(page).toHaveURL(/#\/status$/);
