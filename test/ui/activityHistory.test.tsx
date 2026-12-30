@@ -157,8 +157,8 @@ test('without a wallet, Activity leads with connection and keeps Import secondar
   await settle(m);
   await screen.findByRole('heading', { name: t('nav.activity') });
   const card = screen.getByRole('heading', { name: t('nav.activity') }).closest('section')!;
-  const connect = card.querySelector('.empty-action')!;
-  const toolbar = card.querySelector('.backup')!;
+  const connect = card.querySelector('.empty-action')! as HTMLElement;
+  const toolbar = card.querySelector('.backup')! as HTMLElement;
   expect(connect.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const connectButton = within(connect).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot-js' }) });
   const importButton = within(toolbar).getByLabelText(t('activity.import'));
