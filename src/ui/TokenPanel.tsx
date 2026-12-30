@@ -38,7 +38,7 @@ export function TokenPicker({ asset, net, label, ariaLabel, describedBy, disable
     <button ref={trigger} type="button" className="token-chip" disabled={disabled}
       aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel ?? `${label} ${symbol}`} aria-describedby={describedBy} onClick={() => setOpen(!open)}>
       <TokenIcon asset={asset} size={32} />
-      <span className="token-identity"><span>{symbol}</span><span className="token-name">{net.label}</span></span>
+      <span className="token-identity"><span>{symbol}</span>{' '}<span className="token-name">{net.label}</span></span>
       <ChevronIcon className="chev" />
     </button>
     {open && !disabled && <Listbox label={label} className="option-list popover token-options">
@@ -46,7 +46,7 @@ export function TokenPicker({ asset, net, label, ariaLabel, describedBy, disable
         <button type="button" role="option" className="option" aria-selected={choice === asset}
           onClick={() => { dismiss(); onChange(choice); }}>
           <TokenIcon asset={choice} size={28} />
-          <span className="token-identity"><span>{symbolOf(net, choice)}</span><span className="token-name">{net.label}</span></span>
+          <span className="token-identity"><span>{symbolOf(net, choice)}</span>{' '}<span className="token-name">{net.label}</span></span>
           {choice === asset && <CheckIcon />}
         </button>
       </li>)}
