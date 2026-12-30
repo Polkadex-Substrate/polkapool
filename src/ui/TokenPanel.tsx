@@ -9,6 +9,51 @@ import { wholeTokens } from './wholeTokens.tsx';
 type Asset = 'PDEX' | 'USDT';
 type Picker = { side: 'from' | 'to'; disabled: boolean; describedBy: string; choose: (from: Asset) => void };
 
+/** The compact token chooser used by Swap and by the Other Networks form. */
+export function TokenPicker({ asset, net, label, disabled, onChange }: {
+  asset: Asset; net: Readonly<PolkadexNetworkConfig>; label: string; disabled: boolean; onChange: (asset: Asset) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const symbol = symbolOf(net, asset);
+  const dismiss = () => { setOpen(false); trigger.current?.focus(); };
+  useEffect(() => {
+    if (!open) return;
+    if (disabled) { setOpen(false); return; }
+    focusListbox(root.current!);
+    const outside = (event: Event) => { if (!root.current!.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [open, disabled]);
+  return <div className="local-token move-token-picker" ref={root}
+    onKeyDown={e => {
+      if (e.key === 'Escape' && open) { e.preventDefault(); dismiss(); }
+      else if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setOpen(true); }
+    }}>
+    <button ref={trigger} type="button" className="token-chip" disabled={disabled}
+      aria-haspopup="listbox" aria-expanded={open} aria-label={`${label} ${symbol}`} onClick={() => setOpen(!open)}>
+      <TokenIcon asset={asset} size={32} />
+      <span className="token-identity"><span>{symbol}</span><span className="token-name">{net.label}</span></span>
+      <ChevronIcon className="chev" />
+    </button>
+    {open && !disabled && <Listbox label={label} className="option-list popover token-options">
+      {(['PDEX', 'USDT'] as const).map(choice => <li key={choice} role="presentation">
+        <button type="button" role="option" className="option" aria-selected={choice === asset}
+          onClick={() => { dismiss(); onChange(choice); }}>
+          <TokenIcon asset={choice} size={28} />
+          <span className="token-identity"><span>{symbolOf(net, choice)}</span><span className="token-name">{net.label}</span></span>
+          {choice === asset && <CheckIcon />}
+        </button>
+      </li>)}
+    </Listbox>}
+  </div>;
+}
+
 function LocalToken({ asset, net, picker }: { asset: Asset; net: Readonly<PolkadexNetworkConfig>; picker: Picker }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -85,7 +130,9 @@ export function TokenPanel(p: {
   const tagId = `${p.id}-tag`, balanceId = `${p.id}-balance`;
   const describedBy = [p.hintId, p.tag ? tagId : null, p.balance === null ? null : balanceId, p.issueId].filter(Boolean).join(' ');
   const picker = p.picker;
-  const names = [t('swap.token.pdex'), t(p.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')];
+  // Keep the network label attached to the native token on every page. The
+  // pool and swap cards should not identify the same PDEX differently.
+  const names = [p.net.label, t(p.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')];
   const [name, other] = p.asset === 'PDEX' ? names : names.reverse();
   const chip = picker ? <LocalToken asset={p.asset} net={p.net} picker={picker} /> : (
     <span className="token-chip" aria-hidden="true">
