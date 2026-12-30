@@ -461,3 +461,21 @@ test.each(['connect', 'switch'] as const)('the Move button names the wallet whil
   expect(screen.queryByRole('button', { name: action })).toBeNull();
   expect(m.f.sent).toHaveLength(0);
 });
+
+
+test('Move token pickers update the hidden form controls for both sides', async () => {
+  const m = mount();
+  const user = userEvent.setup();
+  await openMove(m, user);
+  const fromPicker = screen.getByRole('button', { name: /PDEX Polkadex testnet, From Sepolia/ });
+  await user.click(fromPicker);
+  await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
+  const from = screen.getByRole('combobox', { name: 'From Sepolia' }) as HTMLSelectElement;
+  expect(from.value).toBe('USDT');
+
+  const toPicker = screen.getByRole('button', { name: /PDEX Polkadex testnet, To Polkadex testnet/ });
+  await user.click(toPicker);
+  await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
+  const to = screen.getByRole('combobox', { name: 'To Polkadex testnet' }) as HTMLSelectElement;
+  expect(to.value).toBe('USDT');
+});
