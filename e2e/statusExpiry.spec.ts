@@ -25,11 +25,11 @@ test('an open status page stays open a day later and keeps focus: a status file 
   await page.clock.fastForward(86_400_000);
   // No expiry: the file still counts at once. The jump also times out the connection, so the clock must run for it to come back.
   await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
-  const readsAfterJump = statusHost.requests;
   await page.clock.resume();
-  // Do not race the resumed connection with the status row. The status client polls on its own
-  // timer; observing a fresh request makes this wait deterministic while retaining the real clock.
-  await expect.poll(() => statusHost.requests, { timeout: 60_000 }).toBeGreaterThan(readsAfterJump);
+  // A route is counted as a request before the browser has consumed its response. Wait for a
+  // response completed after resume, so the status client's timer and commit have both run.
+  const responsesAfterResume = statusHost.responses;
+  await expect.poll(() => statusHost.responses, { timeout: 60_000 }).toBeGreaterThan(responsesAfterResume);
   await expect(page.locator('[data-status-gate]')).toHaveText(COPY['status.newOps.on'], { timeout: 15_000 });
   await expect(help).toBeFocused();
   await expect(page).toHaveURL(/#\/status$/);

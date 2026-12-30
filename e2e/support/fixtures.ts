@@ -41,6 +41,8 @@ export class ChainControl {
 export class StatusControl {
   scenario: StatusScenario = 'valid';
   requests = 0;
+  /** Responses fully handed back to the browser. Unlike requests, this excludes a route still in flight. */
+  responses = 0;
   /**
    * When the served file was signed: fixed for the test, as a real host serves
    * one signed file until it is re-signed. Signing on every request would give
@@ -112,8 +114,9 @@ export async function wire(page: Page, chain: ChainControl, statusHost: StatusCo
       const res = statusResponse(statusHost.scenario, testPems(), TESTNET.id, statusHost.signedAtS);
       const cors = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
       if (res.kind === 'abort') { await route.abort('failed'); return; }
-      if (res.kind === 'http') { await route.fulfill({ status: res.status, headers: cors, body: '' }); return; }
-      await route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: res.text });
+      if (res.kind === 'http') await route.fulfill({ status: res.status, headers: cors, body: '' });
+      else await route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: res.text });
+      statusHost.responses += 1;
       return;
     }
     watch.strayRequests.push(url.hostname);
