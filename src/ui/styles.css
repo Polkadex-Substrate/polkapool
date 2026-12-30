@@ -449,6 +449,9 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .route-leg-done, .move-state[data-state="delivered"], .move-state[data-state="approved"] { color: var(--success); }
 .move-state[data-state="failed"] { color: var(--danger); }
 .move-steps { display: flex; flex-wrap: wrap; gap: 12px 2em; padding-left: 1.25em; }
+/* Keep long staged guidance inside the card at 320px and enlarged text sizes. */
+.move-steps > li, .move-card > .move-intro, .move-card > .note, .move-card > .card-title,
+.swap-card > .card-title, .swap-card > .note { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .move-address { overflow-wrap: anywhere; word-break: break-word; }
 .address-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .address-line > .move-address { flex: 1 1 200px; min-width: 0; }
