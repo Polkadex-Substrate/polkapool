@@ -222,7 +222,7 @@ test.describe('Incoming Move', () => {
       await form.getByLabel(COPY['move.direction'], { exact: true }).selectOption('in');
       await form.getByRole('combobox', { name: /^From / }).selectOption('PDEX');
       await form.getByRole('button', { name: COPY['move.connectEthereum'], exact: true }).press('Enter');
-      await expect(form.getByText(COPY['move.ethereumConnected'], { exact: true })).toBeVisible();
+      await expect(form.getByText(COPY['move.ethereumLinked'], { exact: true })).toBeVisible();
       const amount = form.getByLabel('Amount of PDEX');
       const review = form.getByRole('button', { name: COPY['move.review'], exact: true });
       const alert = form.getByRole('alert');
