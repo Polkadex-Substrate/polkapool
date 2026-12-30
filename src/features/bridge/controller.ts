@@ -24,7 +24,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, finalMoveBlock, parseMovesKeeping, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
+import { encodeMoves, finalMove, finalMoveBlock, parseMovesKeeping, MOVE_HISTORY_MAX_TEXT, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -570,7 +570,9 @@ export class MoveController {
       if (stored.rejected || stored.duplicates || index < 0 || encodeMoves([stored.records[index]!]) !== encodeMoves([r])) return 'unavailable';
       const rows = jsonItems(raw) ?? [raw];
       rows[index] = JSON.stringify({ ...JSON.parse(rows[index]!), finalSource: updated.finalSource });
-      storage.setItem(this.key(), '[' + rows.join(',') + ']');
+      const output = '[' + rows.join(',') + ']';
+      if (output.length > MOVE_HISTORY_MAX_TEXT) return 'unavailable';
+      storage.setItem(this.key(), output);
       this.update({ history: this.s.history.map(v => v === r ? updated : v),
         record: this.s.record === r ? updated : this.s.record });
       return 'complete';

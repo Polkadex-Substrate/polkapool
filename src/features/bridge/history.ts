@@ -87,7 +87,7 @@ export function parseMoves(text: string, net: Readonly<PolkadexNetworkConfig>) {
   return { records, rejected, duplicates, otherNetwork: unreadable.filter((r) => r.reason === 'otherChain').length };
 }
 
-const MAX_TEXT = 2_000_000;
+export const MOVE_HISTORY_MAX_TEXT = 2_000_000;
 
 /**
  * parseMoves, plus each refused row exactly as it was written and why it was
@@ -102,8 +102,8 @@ const MAX_TEXT = 2_000_000;
  */
 export function parseMovesKeeping(text: string, net: Readonly<PolkadexNetworkConfig>, own = false): { records: MoveRecord[]; rejected: number; duplicates: number; unreadable: Array<{ raw: string; reason: UnreadableReason }> } {
   let input: unknown;
-  try { if (text.length > MAX_TEXT) throw new Error('size'); input = JSON.parse(text); }
-  catch { return { records: [], rejected: 1, duplicates: 0, unreadable: [{ raw: text, reason: reasonOf(text, net.genesisHash, MAX_TEXT) }] }; }
+  try { if (text.length > MOVE_HISTORY_MAX_TEXT) throw new Error('size'); input = JSON.parse(text); }
+  catch { return { records: [], rejected: 1, duplicates: 0, unreadable: [{ raw: text, reason: reasonOf(text, net.genesisHash, MOVE_HISTORY_MAX_TEXT) }] }; }
   const rows = Array.isArray(input) ? input : [input];
   // The text of each row as stored: the array's items, or the whole text for the older single record.
   const raws = Array.isArray(input) ? jsonItems(text)! : [text];
