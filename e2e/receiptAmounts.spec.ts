@@ -1,8 +1,7 @@
 // #225. Render simulated receipts with the built styles. Leave the release flags off.
 // The browser loads static markup only, with no wallet or application script.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { t } from '../src/copy/en.ts';
@@ -10,7 +9,8 @@ import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 
 test('Notices about missing receipt amounts fit both widths and text scales', async ({ page, request }, info) => {
-  const dir = mkdtempSync(join(tmpdir(), 'receipt-'));
+  const dir = join(process.cwd(), 'test-results', 'receipt-preview');
+  mkdirSync(dir, { recursive: true });
   try {
     execFileSync(process.execPath, [
       'node_modules/vitest/vitest.mjs', 'run', 'test/ui/transactionViews.test.tsx',
