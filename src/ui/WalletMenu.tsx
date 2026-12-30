@@ -184,7 +184,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone, primary = false
           <section key={k} className="wallet-group" aria-label={label}>
             <h3 className="wallet-group-title">{label}</h3>
             {!s.enabled.includes(k) ? (
-              <button type="button" className={primary ? 'option btn-cta' : 'option'} disabled={s.status === 'connecting'} onClick={() => requestAccess(() => wallet.connect(k))}>
+              <button type="button" className={primary && s.status !== 'connecting' && k === s.extensions.find(key => !s.enabled.includes(key)) ? 'option btn-cta' : 'option'} disabled={s.status === 'connecting'} onClick={() => requestAccess(() => wallet.connect(k))}>
                 <WalletIcon className="option-icon" />
                 <span>{t('wallet.connectWith', { name: label })}</span>
               </button>
