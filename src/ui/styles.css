@@ -422,7 +422,7 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .move-fields label { display: grid; gap: 8px; min-width: 0; }
 /* The accessible native value remains in the form, while the visible control
    uses the same token-and-logo picker as Swap. */
-.move-token-field { position: relative; display: grid; gap: 8px; min-width: 0; }
+.move-token-field { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .move-token-picker { width: max-content; max-width: 100%; }
 .move-token-select { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 /* Native menus handle selection. The visible value can wrap when text is enlarged. */
