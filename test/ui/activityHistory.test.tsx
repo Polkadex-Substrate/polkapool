@@ -150,3 +150,16 @@ test('missing address verification cannot label an account history empty', () =>
   const p = laggingHistory(); p.svc.hash = null; p.select(ALICE);
   expect(screen.queryByText(savedMove().hash!)).toBeNull(); expect(empty()).toBeNull();
 });
+
+
+test('without a wallet, Activity leads with connection and keeps Import secondary', async () => {
+  const m = mountApp({ path: '/activity' });
+  await settle(m);
+  await screen.findByRole('heading', { name: t('nav.activity') });
+  const card = screen.getByRole('heading', { name: t('nav.activity') }).closest('section')!;
+  const connect = card.querySelector('.empty-action')!;
+  const toolbar = card.querySelector('.backup')!;
+  expect(connect.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(connect).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toHaveClass('btn-cta');
+  expect(within(toolbar).getByLabelText(t('activity.import'))).toHaveClass('btn-ghost');
+});
