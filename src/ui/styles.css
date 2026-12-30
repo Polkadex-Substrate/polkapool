@@ -983,7 +983,7 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .feedback-tab:active { background: var(--violet-pressed); }
 .feedback-tab:focus-visible { outline-offset: -4px; outline-color: var(--on-accent); }
 .app-quiet-feedback .feedback-tab {
-  background: var(--violet-soft); color: var(--violet); box-shadow: none;
+  background: var(--violet-soft); color: var(--text); box-shadow: none;
   border: 1px solid var(--violet-border); opacity: 0.78;
 }
 .app-quiet-feedback .feedback-tab:hover,
