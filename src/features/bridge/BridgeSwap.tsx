@@ -431,7 +431,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const chainPrompt = s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>;
   const polkadexWallet = <div className="move-wallet-choice">
     {s.account && <span className="move-wallet-state">{t('move.polkadexLinked')}</span>}
-    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.connectAnotherWallet' : 'move.connectPolkadex')}</button>
+    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'wallet.connectWallet' : 'move.connectPolkadex')}</button>
   </div>;
   // Keep keyboard travel adjacent to whichever control opened the list.
   const picker = picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {
@@ -446,7 +446,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     </div>;
   const ethereumWallet = <div className="move-wallet-choice">
     {s.evmAccount && <span className="move-wallet-state">{t('move.ethereumLinked')}</span>}
-    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} aria-expanded={picking === 'wallet'} aria-controls={picking === 'wallet' ? pickerId : undefined} onClick={e => connectEvm(e.currentTarget)}>{t(s.evmAccount ? 'move.connectAnotherWallet' : 'move.connectEthereum')}</button>
+    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} aria-expanded={picking === 'wallet'} aria-controls={picking === 'wallet' ? pickerId : undefined} onClick={e => connectEvm(e.currentTarget)}>{t(s.evmAccount ? 'wallet.connectWallet' : 'move.connectEthereum')}</button>
     {picking === 'wallet' && picker}
     {s.evmAccount && <button type="button" className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
   </div>;
@@ -522,7 +522,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             </div>}
             <div className="token-panel">
               <div className="move-token-field"><span>{t('move.from', { network: incoming ? chain : names.network })}</span>
-                <TokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} disabled={blocked}
+                <TokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} ariaLabel={`${symbolOf(svc.net, spend)} ${incoming ? chain : names.network}`} describedBy={tokenHint} disabled={blocked}
                   onChange={(from) => choose(direction, mixed ? opposite(from) : from, mixed)} />
                 {/* Keep the native control for form semantics and existing keyboard flows; the picker above is the visual control. */}
                 <select className="input move-token-select" aria-label={t('move.from', { network: incoming ? chain : names.network })} aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
@@ -534,7 +534,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             </div>
             <div className="token-panel">
               <div className="move-token-field"><span>{t('move.to', { network: incoming ? names.network : chain })}</span>
-                <TokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} disabled={blocked}
+                <TokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} ariaLabel={`${symbolOf(svc.net, asset)} ${incoming ? names.network : chain}`} describedBy={tokenHint} disabled={blocked}
                   onChange={(next) => choose(direction, next, mixed)} />
                 <select className="input move-token-select" aria-label={t('move.to', { network: incoming ? names.network : chain })} aria-describedby={tokenHint} value={asset} disabled={blocked}
                   onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
