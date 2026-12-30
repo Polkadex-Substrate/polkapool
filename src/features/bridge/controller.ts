@@ -1,4 +1,5 @@
-import { journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
+import { jsonItems } from '../../core/storage/unreadable.ts';
+import { legacyMovesKey, journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
 import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
 import { bridgeContracts, walletToken } from '../../config/bridge.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
@@ -23,7 +24,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
+import { encodeMoves, finalMove, finalMoveBlock, parseMovesKeeping, MOVE_HISTORY_MAX_TEXT, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -236,6 +237,7 @@ export class MoveController {
   /** Saved moves waiting for the reload pass, and how many readers of this lifetime run. */
   private queue: string[] = [];
   private readers = 0;
+  private repairing = new Set<string>();
   private s: MoveSnapshot;
   // The editable transfer form may be repurposed after Back. The recovery
   // record must always describe the original swap and its matching asset.
@@ -540,6 +542,45 @@ export class MoveController {
     this.stopped = true; this.pollLifetime++; this.version++; this.offRuntime?.(); this.offWallet?.();
     this.queue = []; this.readers = 0;
     if (this.timer !== null) this.d.clearTimeout(this.timer);
+  }
+
+  /** A final source read can restore the explorer position, never the receipt outcome. */
+  async repairFinished(id: string): Promise<MoveCheckResult> {
+    if (this.stopped || !this.s.unreadableKept) return 'unavailable';
+    const r = this.s.history.find(v => v.id === id);
+    if (!r || r.form.direction !== 'out' || !finalMove(r) || r.state === 'unreadable'
+      || !r.hash || r.finalSource || r.ended || pinMismatch(r, this.d.net)) return 'complete';
+    if (this.repairing.has(id)) return 'busy';
+    this.repairing.add(id);
+    const lifetime = this.pollLifetime;
+    try {
+      const result = await this.d.session.bridge!.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
+      if (this.stopped || lifetime !== this.pollLifetime || !this.s.history.includes(r)) return 'unavailable';
+      if ((result.state !== 'sent' && result.state !== 'failed') || result.block === undefined) return 'pending';
+      const updated = { ...r, finalSource: { hash: r.hash, block: result.block } };
+      if (finalMoveBlock(updated) === undefined) return 'pending';
+
+      // Re-read after the asynchronous lookup. Never reinsert a removed row or
+      // overwrite another tab's changes, including changes to other receipts.
+      const storage = this.d.storage!;
+      const raw = storage.getItem(this.key()) ?? storage.getItem(legacyMovesKey(this.d.net.id));
+      if (!raw) return 'unavailable';
+      const stored = parseMovesKeeping(raw, this.d.net, true);
+      const index = stored.records.findIndex(v => v.id === id);
+      if (stored.rejected || stored.duplicates || index < 0 || encodeMoves([stored.records[index]!]) !== encodeMoves([r])) return 'unavailable';
+      const rows = jsonItems(raw) ?? [raw];
+      rows[index] = JSON.stringify({ ...JSON.parse(rows[index]!), finalSource: updated.finalSource });
+      const output = '[' + rows.join(',') + ']';
+      if (output.length > MOVE_HISTORY_MAX_TEXT) return 'unavailable';
+      storage.setItem(this.key(), output);
+      this.update({ history: this.s.history.map(v => v === r ? updated : v),
+        record: this.s.record === r ? updated : this.s.record });
+      return 'complete';
+    } catch {
+      return 'error';
+    } finally {
+      this.repairing.delete(id);
+    }
   }
   /**
    * The reload pass (audit UI-3, MON-8): every saved move still in progress is

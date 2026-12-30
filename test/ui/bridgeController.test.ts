@@ -8,8 +8,10 @@ import type { SendHandlers } from '../../src/chain/swapSession.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { address } from '../../src/bridge/abi.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 import type { SwapSnapshot } from '../../src/features/swap/controller.ts';
+import { savedMove } from '../helpers/savedMove.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), BOB = encodeSs58(new Uint8Array(32).fill(8), hash);
@@ -609,4 +611,202 @@ describe('Ethereum wallet changes (M4)', () => {
     f.c.setAccount({ address: ALICE, source: 'subwallet-js', signer: { tag: 'another extension' } });
     expect(f.c.getSnapshot().review).toBeNull(); f.c.stop();
   });
+});
+
+
+test('a finished outbound move without its source block gets one lookup for the explorer link', async () => {
+  const f = setup();
+  f.c.setForm({ direction: 'out' });
+  await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
+  const sent = f.handlers(); sent.onSentBlock!(12); sent.onTxHash!(TX);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  await f.c.poll();
+  vi.mocked(f.evm.delivered).mockResolvedValue(true);
+  await f.c.poll();
+  expect(f.c.getSnapshot().record?.state).toBe('delivered');
+  f.c.stop();
+
+  const key = 'polkapool:v2:polkadex-testnet:moves';
+  const saved = JSON.parse(f.storage.getItem(key)!) as Array<Record<string, unknown>>;
+  delete saved[0]!.finalSource;
+  f.storage.setItem(key, JSON.stringify(saved));
+  const resumed = new MoveController(f.deps);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  vi.mocked(f.chain.source).mockClear();
+  resumed.start();
+  await flush();
+  // Reload does not read finished rows implicitly; the Activity row requests this repair when its link is missing.
+  expect(f.chain.source).not.toHaveBeenCalled();
+  const reloaded = resumed.getSnapshot().history[0]!;
+  expect(await resumed.repairFinished(reloaded.id)).toBe('complete');
+  expect(f.chain.source).toHaveBeenCalledTimes(1);
+  expect(resumed.getSnapshot().history[0]).toMatchObject({ state: 'delivered', finalSource: { hash: TX, block: 12 } });
+  resumed.stop();
+});
+
+const MOVES_KEY = 'polkapool:v2:polkadex-testnet:moves';
+function finishedMoveStorage(patch: Partial<ReturnType<typeof savedMove>> = {}) {
+  const storage = memoryStorage();
+  storage.setItem(MOVES_KEY, encodeMoves([savedMove({ id: 'repair', state: 'delivered', ...patch })]));
+  return storage;
+}
+
+test.each([
+  ['missing', 'not-there', {}],
+  ['inbound', 'repair', { form: { direction: 'in', asset: 'USDT', text: '1', recipient: ALICE } }],
+  ['unfinished', 'repair', { state: 'source' }],
+  ['unreadable', 'repair', { state: 'unreadable' }],
+  ['missing hash', 'repair', { hash: null }],
+  ['already positioned', 'repair', { finalSource: { hash: TX, block: 12 } }],
+  ['ended', 'repair', { state: 'failed', ended: 'notSent' }],
+  ['unpinned', 'repair', { route: { ...route, contract: ETH } }],
+] as const)('finished move repair returns complete for %s records without reading', async (_name, id, patch) => {
+  const f = setup(finishedMoveStorage(patch));
+  vi.mocked(f.chain.source).mockClear();
+  expect(await f.c.repairFinished(id)).toBe('complete');
+  expect(f.chain.source).not.toHaveBeenCalled();
+  f.c.stop();
+});
+
+test('finished move repair returns pending when the source has no authenticated block', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'pending' });
+  expect(await f.c.repairFinished('repair')).toBe('pending');
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
+});
+
+test('finished move repair returns error after a source read failure', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockRejectedValue(new Error('offline'));
+  expect(await f.c.repairFinished('repair')).toBe('error');
+  f.c.stop();
+});
+
+test('finished move repair is busy while its source read is in flight', async () => {
+  const f = setup(finishedMoveStorage());
+  let release!: (value: { state: 'sent'; commitment: string; block: number }) => void;
+  vi.mocked(f.chain.source).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  const first = f.c.repairFinished('repair'); await flush();
+  expect(await f.c.repairFinished('repair')).toBe('busy');
+  release({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  expect(await first).toBe('complete');
+  expect(f.c.getSnapshot().history[0]).toMatchObject({ finalSource: { hash: TX, block: 12 }, state: 'delivered' });
+  f.c.stop();
+});
+
+test('finished move repair drops a stale result after stop', async () => {
+  const f = setup(finishedMoveStorage());
+  let release!: (value: { state: 'sent'; commitment: string; block: number }) => void;
+  vi.mocked(f.chain.source).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  const repair = f.c.repairFinished('repair'); await flush(); f.c.stop();
+  release({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  expect(await repair).toBe('unavailable');
+});
+
+test('finished move repair refuses a stopped controller before reading', async () => {
+  const f = setup(finishedMoveStorage()); f.c.stop();
+  expect(await f.c.repairFinished('repair')).toBe('unavailable');
+  expect(f.chain.source).not.toHaveBeenCalled();
+});
+
+test('a finished startup row still leaves automatic polling active for the next move', async () => {
+  const f = setup(finishedMoveStorage());
+  f.timers.runAll(); await flush();
+  expect(f.chain.source).not.toHaveBeenCalled();
+  f.c.setForm({ direction: 'out' });
+  await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
+  f.handlers().onSentBlock!(12); f.handlers().onTxHash!(TX);
+  f.timers.runAll(); await flush();
+  expect(f.chain.source).toHaveBeenCalledTimes(1);
+  f.c.stop();
+});
+
+test('a delayed link repair leaves another tab’s replacement untouched', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  const repair = f.c.repairFinished('repair');
+  const replacement = encodeMoves([savedMove({ id: 'repair', state: 'delivered', hash: '0x' + '66'.repeat(32) })]);
+  f.storage.setItem(MOVES_KEY, replacement);
+  await repair;
+  expect(f.storage.getItem(MOVES_KEY)).toBe(replacement);
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
+});
+
+test('a finished move ignores a block outside the signing window', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: -1 });
+  expect(await f.c.repairFinished('repair')).toBe('pending');
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
+});
+
+test('a link repair cannot write when unreadable journey recovery failed', async () => {
+  const storage = finishedMoveStorage();
+  storage.setItem('polkapool:v1:polkadex-testnet:journey', '{');
+  const write = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+  const f = setup(storage);
+  expect(f.c.getSnapshot().unreadableKept).toBe(false);
+  write.mockClear();
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  expect(await f.c.repairFinished('repair')).toBe('unavailable');
+  expect(write).not.toHaveBeenCalled();
+  f.c.stop();
+});
+
+test('a confirmed outcome without a block never produces an explorer link', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed' });
+  expect(await f.c.repairFinished('repair')).toBe('pending');
+  f.c.stop();
+});
+
+test('repair only changes the matching receipt and preserves another tab’s extra move', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  const repair = f.c.repairFinished('repair');
+  const extra = savedMove({ id: 'extra', hash: '0x' + '66'.repeat(32) });
+  f.storage.setItem(MOVES_KEY, encodeMoves([extra, savedMove({ id: 'repair', state: 'delivered' })]));
+  expect(await repair).toBe('complete');
+  const rows = JSON.parse(f.storage.getItem(MOVES_KEY)!);
+  expect(rows[0]).toEqual(JSON.parse(encodeMoves([extra]))[0]);
+  expect(rows[1]).toMatchObject({ finalSource: { block: 12, hash: TX }, state: 'delivered', amount: '1000000', received: '999900' });
+  f.c.stop();
+});
+
+test('repair supports the legacy single receipt and only adds its position', async () => {
+  const storage = memoryStorage();
+  const original = savedMove({ id: 'repair', state: 'delivered' });
+  storage.setItem('polkapool:v1:polkadex-testnet:move', encodeMoves([original]).slice(1, -1));
+  const f = setup(storage);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  expect(await f.c.repairFinished('repair')).toBe('complete');
+  expect(storage.getItem(MOVES_KEY)).toBe(encodeMoves([{ ...original, finalSource: { hash: TX, block: 12 } }]));
+  f.c.stop();
+});
+
+test.each(['', '[]', '{', encodeMoves([savedMove(), savedMove()])])('repair refuses removed or ambiguous storage %#', async raw => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  const repair = f.c.repairFinished('repair');
+  f.storage.setItem(MOVES_KEY, raw);
+  expect(await repair).toBe('unavailable');
+  expect(f.storage.getItem(MOVES_KEY)).toBe(raw);
+  f.c.stop();
+});
+
+test('a link cannot grow valid history beyond the reload limit', async () => {
+  const storage = finishedMoveStorage();
+  const row = JSON.parse(storage.getItem(MOVES_KEY)!)[0];
+  row.extra = '';
+  row.extra = 'x'.repeat(2_000_000 - JSON.stringify([row]).length);
+  const raw = JSON.stringify([row]);
+  storage.setItem(MOVES_KEY, raw);
+  const f = setup(storage);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  expect(await f.c.repairFinished('repair')).toBe('unavailable');
+  expect(f.storage.getItem(MOVES_KEY) === raw).toBe(true);
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
 });

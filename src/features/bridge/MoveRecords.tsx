@@ -40,6 +40,26 @@ export function MoveHistory({ svc, c, records, kept, onChecked, more }: {
   /** Rows still hidden below the fifty shown, and how to show the next page (UI-18). */
   more?: { hidden: number; onMore(): void };
 }) {
+  // Queue only visible rows. The first microtask lets the parent start services
+  // before a cold Activity load. Keep one read in flight across list updates.
+  const attempts = useRef(new WeakMap<MoveController, Set<string>>());
+  const tail = useRef(Promise.resolve());
+  useEffect(() => {
+    if (!c || !svc.net.explorer.extrinsicUrl?.includes('{block}')) return;
+    const seen = attempts.current.get(c) ?? new Set<string>();
+    attempts.current.set(c, seen);
+    let active = true;
+    tail.current = tail.current.then(async () => {
+      for (const r of records) {
+        if (!active) return;
+        const key = r.id + ':' + r.hash;
+        if (!finalMove(r) || seen.has(key)) continue;
+        seen.add(key);
+        await c.repairFinished(r.id);
+      }
+    });
+    return () => { active = false; };
+  }, [c, records, svc.net]);
   // Read once here, not by every row: a controller notification that changes no row re-renders none.
   const readUnchecked = c ? () => c.getSnapshot().unchecked : noSnapshot;
   const unread = useSyncExternalStore(c ? c.subscribe : noSub, readUnchecked, readUnchecked);
