@@ -1220,10 +1220,12 @@ export class MoveController {
   async poll(id?: string): Promise<MoveCheckResult> {
     if (this.stopped) return 'unavailable';
     // A finished move is not read again: nothing a read answers can change it (audit UI-13).
+    // The startup poll has no id, so apply the same guard to the active record as to a manual check.
     // An unreadable one is read when asked: a later read may prove its result (review S2 M3).
-    if (id && this.s.history.some((v) => v.id === id && finalMove(v) && v.state !== 'unreadable')) return 'complete';
+    const target = id ? this.s.history.find((v) => v.id === id) : this.s.record;
+    if (target && finalMove(target) && target.state !== 'unreadable') return 'complete';
     // Nor is one naming an unpinned token contract (review S1 L2).
-    if (id && this.s.history.some((v) => v.id === id && pinMismatch(v, this.d.net))) return 'unavailable';
+    if (target && pinMismatch(target, this.d.net)) return 'unavailable';
     if (this.polling) return 'busy';
     if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.polling = true;
