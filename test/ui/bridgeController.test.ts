@@ -8,8 +8,10 @@ import type { SendHandlers } from '../../src/chain/swapSession.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { address } from '../../src/bridge/abi.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 import type { SwapSnapshot } from '../../src/features/swap/controller.ts';
+import { savedMove } from '../helpers/savedMove.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), BOB = encodeSs58(new Uint8Array(32).fill(8), hash);
@@ -640,4 +642,70 @@ test('a finished outbound move without its source block gets one lookup for the 
   expect(f.chain.source).toHaveBeenCalledTimes(1);
   expect(resumed.getSnapshot().history[0]).toMatchObject({ state: 'delivered', finalSource: { hash: TX, block: 12 } });
   resumed.stop();
+});
+
+const MOVES_KEY = 'polkapool:v2:polkadex-testnet:moves';
+function finishedMoveStorage(patch: Partial<ReturnType<typeof savedMove>> = {}) {
+  const storage = memoryStorage();
+  storage.setItem(MOVES_KEY, encodeMoves([savedMove({ id: 'repair', state: 'delivered', ...patch })]));
+  return storage;
+}
+
+test.each([
+  ['missing', 'not-there', {}],
+  ['inbound', 'repair', { form: { direction: 'in', asset: 'USDT', text: '1', recipient: ALICE } }],
+  ['unfinished', 'repair', { state: 'source' }],
+  ['unreadable', 'repair', { state: 'unreadable' }],
+  ['missing hash', 'repair', { hash: null }],
+  ['already positioned', 'repair', { finalSource: { hash: TX, block: 12 } }],
+  ['ended', 'repair', { state: 'failed', ended: 'notSent' }],
+  ['unpinned', 'repair', { route: { ...route, contract: ETH } }],
+] as const)('finished move repair returns complete for %s records without reading', async (_name, id, patch) => {
+  const f = setup(finishedMoveStorage(patch));
+  vi.mocked(f.chain.source).mockClear();
+  expect(await f.c.repairFinished(id)).toBe('complete');
+  expect(f.chain.source).not.toHaveBeenCalled();
+  f.c.stop();
+});
+
+test('finished move repair returns pending when the source has no authenticated block', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'pending' });
+  expect(await f.c.repairFinished('repair')).toBe('pending');
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
+});
+
+test('finished move repair returns error after a source read failure', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockRejectedValue(new Error('offline'));
+  expect(await f.c.repairFinished('repair')).toBe('error');
+  f.c.stop();
+});
+
+test('finished move repair is busy while its source read is in flight', async () => {
+  const f = setup(finishedMoveStorage());
+  let release!: (value: { state: 'sent'; commitment: string; block: number }) => void;
+  vi.mocked(f.chain.source).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  const first = f.c.repairFinished('repair'); await flush();
+  expect(await f.c.repairFinished('repair')).toBe('busy');
+  release({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  expect(await first).toBe('complete');
+  expect(f.c.getSnapshot().history[0]).toMatchObject({ finalSource: { hash: TX, block: 12 }, state: 'delivered' });
+  f.c.stop();
+});
+
+test('finished move repair drops a stale result after stop', async () => {
+  const f = setup(finishedMoveStorage());
+  let release!: (value: { state: 'sent'; commitment: string; block: number }) => void;
+  vi.mocked(f.chain.source).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  const repair = f.c.repairFinished('repair'); await flush(); f.c.stop();
+  release({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  expect(await repair).toBe('unavailable');
+});
+
+test('finished move repair refuses a stopped controller before reading', async () => {
+  const f = setup(finishedMoveStorage()); f.c.stop();
+  expect(await f.c.repairFinished('repair')).toBe('unavailable');
+  expect(f.chain.source).not.toHaveBeenCalled();
 });
