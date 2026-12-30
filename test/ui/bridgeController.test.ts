@@ -709,3 +709,35 @@ test('finished move repair refuses a stopped controller before reading', async (
   expect(await f.c.repairFinished('repair')).toBe('unavailable');
   expect(f.chain.source).not.toHaveBeenCalled();
 });
+
+test('a finished startup row still leaves automatic polling active for the next move', async () => {
+  const f = setup(finishedMoveStorage());
+  f.timers.runAll(); await flush();
+  expect(f.chain.source).not.toHaveBeenCalled();
+  f.c.setForm({ direction: 'out' });
+  await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
+  f.handlers().onSentBlock!(12); f.handlers().onTxHash!(TX);
+  f.timers.runAll(); await flush();
+  expect(f.chain.source).toHaveBeenCalledTimes(1);
+  f.c.stop();
+});
+
+test('a delayed link repair leaves another tab’s replacement untouched', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  const repair = f.c.repairFinished('repair');
+  const replacement = encodeMoves([savedMove({ id: 'repair', state: 'delivered', hash: '0x' + '66'.repeat(32) })]);
+  f.storage.setItem(MOVES_KEY, replacement);
+  await repair;
+  expect(f.storage.getItem(MOVES_KEY)).toBe(replacement);
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
+});
+
+test('a finished move ignores a block outside the signing window', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: -1 });
+  expect(await f.c.repairFinished('repair')).toBe('pending');
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
+});
