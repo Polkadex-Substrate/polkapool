@@ -485,3 +485,17 @@ test('Move token pickers update the hidden form controls for both sides', async 
   const to = screen.getByRole('combobox', { name: 'To Polkadex testnet' }) as HTMLSelectElement;
   expect(to.value).toBe('USDT');
 });
+
+
+test('Move token picker maps a swap-first source selection to the opposite asset', async () => {
+  const m = mount();
+  const user = userEvent.setup();
+  await openMove(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  const picker = screen.getByRole('button', { name: /PDEX Polkadex testnet, From Sepolia/ });
+  await user.click(picker);
+  await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
+  const from = screen.getByRole('combobox', { name: 'From Sepolia' }) as HTMLSelectElement;
+  expect(from.value).toBe('PDEX');
+});
