@@ -160,6 +160,8 @@ test('without a wallet, Activity leads with connection and keeps Import secondar
   const connect = card.querySelector('.empty-action')!;
   const toolbar = card.querySelector('.backup')!;
   expect(connect.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(connect).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toHaveClass('btn-cta');
-  expect(within(toolbar).getByLabelText(t('activity.import'))).toHaveClass('btn-ghost');
+  const connectButton = within(connect).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot-js' }) });
+  const importButton = within(toolbar).getByLabelText(t('activity.import'));
+  expect((connectButton as HTMLElement).classList.contains('btn-cta')).toBe(true);
+  expect((importButton as HTMLElement).classList.contains('btn-ghost')).toBe(true);
 });
