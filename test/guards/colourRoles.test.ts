@@ -113,6 +113,7 @@ test('state, guidance, current selection and secondary controls use distinct rol
     ['.move-tabs [aria-pressed="true"]', 'border-color', 'violet-border'], ['.step-active .step-dot', 'border-color', 'violet'],
     ['.move-steps [aria-current="step"]', 'border-color', 'violet'], ['.badge-tone.tone-progress', 'color', 'warning'],
     ['.amount-input.updating', 'color', 'warning'], ['.note', 'background', 'blue-soft'], ['.feedback-tab', 'background', 'violet'],
+    ['.app-quiet-feedback .feedback-tab', 'color', 'text'],
     ['.feedback-tab:hover', 'background', 'violet-hover'], ['.feedback-tab:active', 'background', 'violet-pressed'],
     ['.feedback-tab:focus-visible', 'outline-color', 'on-accent'],
     ['.feedback-field .muted', 'color', 'text-2'], ['.feedback-check .muted', 'color', 'text-2'], ['.faucet-intro', 'color', 'text-2'],
