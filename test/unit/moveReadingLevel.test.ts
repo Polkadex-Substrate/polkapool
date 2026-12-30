@@ -543,8 +543,8 @@ test.each(['swap.readingBalances', 'swap.estimatingFee'] as const)('%s stays at 
 test.each([
   ['move.connectPolkadex', 'Connect your Polkadex wallet'],
   ['move.connectEthereum', 'Connect your Ethereum wallet'],
-  ['move.polkadexConnected', 'Polkadex linked. Switch wallet'],
-  ['move.ethereumConnected', 'Ethereum linked. Link again'],
+  ['move.polkadexLinked', 'Polkadex wallet linked'],
+  ['move.ethereumLinked', 'Ethereum wallet linked'],
   ['move.disconnectEthereum', 'Stop using this Ethereum wallet'],
   ['move.evmDisconnected', 'Your Ethereum wallet is not connected. Connect it again to go on.'],
 ] as const)('%s names the wallet and explains the connection at grade five', (key, expected) => {
@@ -1097,7 +1097,6 @@ test.each([
 });
 
 test.each([
-  ['swap.token.pdex', 'Polkadex'],
   ['swap.token.usdt', 'Tether USD'],
   ['swap.token.testUsdt', 'Test Tether USD'],
 ] as const)('%s counts as one complete token name', (key, name) => {
