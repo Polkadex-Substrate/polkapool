@@ -229,7 +229,14 @@ for (const [width, scale] of routeSizes) {
       }
       await page.keyboard.press('Tab');
       const source = value === 'in' ? 'From Sepolia' : 'From Polkadex testnet';
-      await expect(page.getByRole('combobox', { name: source, exact: true })).toBeFocused();
+      const picker = page.getByRole('combobox', { name: source, exact: true });
+      await expect(picker).toBeFocused();
+      await expect(picker.locator('+ .token-chip')).toHaveCSS('outline-style', 'solid');
+      await page.keyboard.press('End');
+      await expect(picker).toHaveValue('USDT');
+      await expect(picker.locator('+ .token-chip')).toContainText('tUSDT');
+      await page.keyboard.press('Home');
+      await expect(picker).toHaveValue('PDEX');
       for (const name of buttons.reverse()) {
         await page.keyboard.press('Shift+Tab');
         await expect(page.getByRole('button', { name, exact: true })).toBeFocused();

@@ -385,6 +385,8 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .trade-workspace { width: 100%; min-width: 0; }
 .move-tabs, .move-wallets { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
 .move-wallets .btn { max-width: 100%; white-space: normal; text-align: center; padding-block: 10px; }
+.move-wallet-choice { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.move-wallet-state { color: var(--text-2); font-size: 13px; }
 .guided-routes { margin: -4px 0 16px; }
 .guided-routes summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--text); font-size: 14px; cursor: pointer; }
 .guided-routes fieldset { min-width: 0; padding: 0; margin: 8px 0 0; border: 0; }
@@ -418,6 +420,13 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .move-fields .quote-essentials > div { flex-wrap: wrap; row-gap: 4px; }
 .move-fields .quote-essentials dd { margin-inline-start: auto; }
 .move-fields label { display: grid; gap: 8px; min-width: 0; }
+.move-token-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.move-token-picker { position: relative; width: max-content; max-width: 100%; }
+.move-token-picker .token-chip { min-height: 44px; border-radius: 22px; }
+.move-token-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.move-token-picker select:focus-visible + .token-chip { outline: 2px solid var(--focus); outline-offset: 2px; }
+.move-token-picker select:disabled + .token-chip { color: var(--text-2); border-color: var(--disabled); }
+.move-token-picker select:disabled + .token-chip .chev { display: none; }
 /* Native menus handle selection. The visible value can wrap when text is enlarged. */
 .move-direction > div { position: relative; margin-top: 8px; }
 .move-direction select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
@@ -441,6 +450,9 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .route-leg-done, .move-state[data-state="delivered"], .move-state[data-state="approved"] { color: var(--success); }
 .move-state[data-state="failed"] { color: var(--danger); }
 .move-steps { display: flex; flex-wrap: wrap; gap: 12px 2em; padding-left: 1.25em; }
+/* Keep long staged guidance inside the card at 320px and enlarged text sizes. */
+.move-steps > li, .move-card > .move-intro, .move-card > .note, .move-card > .card-title,
+.swap-card > .card-title, .swap-card > .note { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .move-address { overflow-wrap: anywhere; word-break: break-word; }
 .address-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .address-line > .move-address { flex: 1 1 200px; min-width: 0; }
@@ -458,7 +470,6 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .pool-workspace { max-width: 600px; }
 .trade-workspace > .swap-card { max-width: none; padding: 24px; }
 .trade-workspace .card-head { align-items: flex-start; margin-bottom: 20px; }
-.trade-workspace .card-title { font-size: 28px; font-weight: 700; letter-spacing: -0.035em; }
 .card-subtitle { margin-top: 4px; color: var(--text-2); font-size: 14px; max-width: 40ch; }
 .settings-button { min-height: 44px; flex: none; }
 .amount-hint { margin-bottom: 12px; }
@@ -906,7 +917,6 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 
 @media (max-width: 520px) {
   .trade-workspace > .swap-card { padding: 16px; }
-  .trade-workspace .card-title { font-size: 24px; }
   .trade-workspace .card-head { gap: 8px; margin-bottom: 16px; }
   .settings-button { padding: 0 10px; }
   .settings-button > span { display: none; }
@@ -978,6 +988,12 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .feedback-tab:hover { background: var(--violet-hover); }
 .feedback-tab:active { background: var(--violet-pressed); }
 .feedback-tab:focus-visible { outline-offset: -4px; outline-color: var(--on-accent); }
+.app-quiet-feedback .feedback-tab {
+  background: var(--violet-soft); color: var(--text); box-shadow: none;
+  border: 1px solid var(--violet-border); opacity: 0.78;
+}
+.app-quiet-feedback .feedback-tab:hover,
+.app-quiet-feedback .feedback-tab:focus-visible { background: var(--violet); color: var(--on-accent); opacity: 1; }
 @media (max-width: 860px) {
   /* Narrowest control inset is 16px of page gutter plus 16px of card padding. */
   .trade-support { padding-right: 16px; } /* Match the card inset so the focus ring clears the tab. */

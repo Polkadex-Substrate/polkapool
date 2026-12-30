@@ -15,7 +15,7 @@ async function setup(direction: 'in' | 'out') {
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   await connectPolkadex(user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
-  await screen.findByText(t('move.ethereumConnected'));
+  await screen.findByText(t('move.ethereumLinked'));
   await user.selectOptions(screen.getByLabelText(t('move.direction')), direction);
   await user.selectOptions(screen.getByLabelText(/^From (Sepolia|Polkadex testnet)$/), 'USDT');
   const input = screen.getByLabelText('Amount of tUSDT');

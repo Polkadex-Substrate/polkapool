@@ -2,8 +2,7 @@
 // the real component test's four states with the built CSS and fonts.
 // No app JavaScript, live RPC, wallet, keys or real transaction in this page.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator } from '@playwright/test';
 import { enlarge } from './support/enlarge.ts';
@@ -30,7 +29,8 @@ async function checkStepNumbers(steps: Locator, context: string) {
 }
 
 test('daily payout design, simulated review and three refusals', async ({ page, request }, info) => {
-  const dir = mkdtempSync(join(tmpdir(), 'payout-preview-'));
+  const dir = join(process.cwd(), 'test-results', 'payout-preview');
+  mkdirSync(dir, { recursive: true });
   try {
     execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', 'test/ui/dailyPayout.test.tsx', '-t', 'visible daily limit'], {
       env: { ...process.env, POLKAPOOL_PAYOUT_PREVIEWS: dir }, timeout: 60_000,

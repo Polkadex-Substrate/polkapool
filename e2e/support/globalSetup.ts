@@ -2,8 +2,8 @@
 // throwaway status keys and serves it with `vite preview`. The test keys are
 // handed to the workers through the environment (memory only, never a file).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildVariant } from './buildVariant.ts';
 import { startPreview } from './preview.ts';
@@ -20,7 +20,9 @@ function commit(): string {
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
-  const work = mkdtempSync(`${tmpdir()}/polkapool-e2e-`);
+  const work = join(root, 'test-results', 'e2e-variant');
+  rmSync(work, { recursive: true, force: true });
+  mkdirSync(work, { recursive: true });
   const variant = buildVariant(root, work, commit());
   process.env[PEMS_ENV] = JSON.stringify(variant.pems);
   const preview = await startPreview(root, variant.root, variant.distDir, E2E_PORT);

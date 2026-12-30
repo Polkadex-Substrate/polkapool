@@ -43,7 +43,7 @@ function Frame({ net, build, pathGateway, configOk, lookOnly = false, factories 
   );
 }
 
-const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help' | 'nav.faucet' | 'nav.feedback'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help', '/faucet': 'nav.faucet', '/feedback': 'nav.feedback' };
+const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help' | 'nav.faucet' | 'nav.feedback'>> = { '/': 'nav.swap', '/swap': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help', '/faucet': 'nav.faucet', '/feedback': 'nav.feedback' };
 
 /**
  * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state) and is the
@@ -75,8 +75,9 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
   const connectionLabel = t(connectionCopy(connection).badge);
   const connectionTone = connection === 'connected' ? 'ok'
     : connection === 'connecting' || connection === 'reconnecting' ? 'wait' : 'bad';
+  const quietFeedback = pathname === '/status' || pathname === '/help';
   return (
-    <div className="app">
+    <div className={quietFeedback ? 'app app-quiet-feedback' : 'app'}>
       <a className="skip-link" href="#main-content" onClick={(e) => { e.preventDefault(); skipToContent(); }}>{t('shell.skipToContent')}</a>
       {net.features.testnetBanner && !testnetHidden && (
         <div className="strip strip-testnet" role="note">
@@ -100,7 +101,7 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
             <span className="brand-name"><span className="brand-first">{t('app.name').slice(0, 5)}</span>{t('app.name').slice(5)}</span>
           </Link>
           <nav className="tabs" aria-label={t('nav.main')}>
-            <NavLink to="/" end>{t('nav.swap')}</NavLink>
+            <NavLink to={pathname === '/swap' ? '/swap' : '/'} end>{t('nav.swap')}</NavLink>
             <NavLink to="/pool">{t('nav.pool')}</NavLink>
             <NavLink to="/activity">{t('nav.activity')}</NavLink>
             <NavLink to="/status">{t('nav.status')}</NavLink>
@@ -171,6 +172,7 @@ export function appRoutes(rest: Omit<AppProps, 'framed'>): RouteObject[] {
       element: <Frame {...rest} />,
       children: [
         { index: true, element: <SwapPage /> },
+        { path: 'swap', element: <SwapPage /> },
         { path: 'pool', element: <DeferredPage key="pool" page="pool" net={rest.net} build={rest.build} /> },
         { path: 'activity', element: <DeferredPage key="activity" page="activity" net={rest.net} build={rest.build} /> },
         { path: 'status', element: <DeferredPage key="status" page="status" net={rest.net} build={rest.build} /> },

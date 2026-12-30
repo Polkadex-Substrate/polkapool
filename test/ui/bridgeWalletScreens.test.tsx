@@ -80,6 +80,10 @@ async function openMove(m: ReturnType<typeof mount>, user: ReturnType<typeof use
   await user.click(screen.getByRole('button', { name: t('move.across') }));
 }
 
+function moveCard() {
+  return within(document.querySelector('.move-card')!);
+}
+
 test('two announced wallets: a picker with their names and icons; the chosen one is asked, the other is not', async () => {
   const mm = evmProvider(ETH), rabby = evmProvider(ETH2);
   const m = mount({ announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: rabby, icon: SVG }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }],
@@ -102,7 +106,7 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   expect(mm.request).not.toHaveBeenCalled();
   expect(screen.getByText(ETH2)).toBeTruthy();
   expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
-  const relink = screen.getByRole('button', { name: 'Ethereum linked. Link again' });
+  const relink = moveCard().getByRole('button', { name: t('wallet.connectWallet') });
   relink.focus();
   await user.keyboard('{Enter}');
   await screen.findByRole('listbox', { name: t('move.chooseEthereum') });
@@ -111,7 +115,7 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   expect(screen.getByText(ETH2)).toBeTruthy();
   expect(mm.request).not.toHaveBeenCalled();
   // The picker can also be closed without choosing.
-  await user.click(screen.getByRole('button', { name: t('move.ethereumConnected') }));
+  await user.click(moveCard().getByRole('button', { name: t('wallet.connectWallet') }));
   await user.click(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('button', { name: t('wallet.close') }));
   expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
 });
@@ -131,7 +135,7 @@ test('a wallet on another network mid-flow: the switch button puts it back; Disc
   const m = mount({ announce: [{ uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }] });
   const user = userEvent.setup(); await openMove(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
-  expect(screen.getByRole('button', { name: t('move.ethereumConnected') })).toBeTruthy();
+  expect(moveCard().getByRole('button', { name: t('wallet.connectWallet') })).toBeTruthy();
   await act(async () => { mm.move('0x1'); await flush(); });
   expect(screen.getByText(t('move.wrongNetwork', { chain: 'Sepolia' }))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) })); await act(async () => { await flush(); });
@@ -331,7 +335,7 @@ test.each(['before', 'during'] as const)('a wrong sender chain %s wallet selecti
   const mm = evmProvider(ETH), m = mount({ ethereum: mm });
   const user = userEvent.setup(); await openMove(m, user);
   await user.click(await screen.findByRole('button', { name: t('move.connectEthereum') }));
-  await screen.findByRole('button', { name: t('move.ethereumConnected') });
+  await moveCard().findByRole('button', { name: t('wallet.connectWallet') });
   await user.type(screen.getByLabelText(/^Amount of/), '1');
   if (when === 'before') act(() => mm.move('0x1'));
   await user.click(screen.getByRole('button', { name: 'Connect Polkadex to receive' }));
@@ -342,7 +346,9 @@ test.each(['before', 'during'] as const)('a wrong sender chain %s wallet selecti
   }
   expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByRole('button', { name: t('move.polkadexConnected') })).toBeNull();
+  expect(moveCard().getByRole('button', { name: t('move.connectPolkadex') })).toBeTruthy();
+  expect(moveCard().queryByText(t('move.polkadexLinked'))).toBeNull();
+  expect(moveCard().getByText(t('move.ethereumLinked'))).toBeTruthy();
   expect(screen.getByText(t('move.wrongNetwork', { chain: 'Sepolia' }))).toBeTruthy();
 });
 
@@ -381,7 +387,7 @@ test('a connected contract cannot be the outgoing destination when requesting a 
   const user = userEvent.setup(); await openMove(m, user);
   await user.selectOptions(await screen.findByLabelText(t('move.direction')), 'out');
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
-  await screen.findByRole('button', { name: t('move.ethereumConnected') });
+  await moveCard().findByRole('button', { name: t('wallet.connectWallet') });
   await user.type(screen.getByLabelText(/^Amount of/), '1');
   await user.click(screen.getByRole('button', { name: 'Connect Polkadex to send' }));
   expect(await screen.findByText(t('move.evmRecipientContract'))).toBeTruthy();
@@ -403,7 +409,7 @@ test('a manual switch with no accounts removes the old address and offers to rec
   await user.click(screen.getByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) }));
   expect(await screen.findByText(t('move.evmDisconnected'))).toBeTruthy();
   expect(screen.queryByText(ETH)).toBeNull();
-  expect(screen.queryByRole('button', { name: t('move.ethereumConnected') })).toBeNull();
+  expect(moveCard().queryByRole('button', { name: t('wallet.connectWallet') })).toBeNull();
   expect(screen.queryByRole('button', { name: t('move.disconnectEthereum') })).toBeNull();
   provider.request.mockImplementation(request);
   await user.click(await connect());
@@ -456,4 +462,34 @@ test.each(['connect', 'switch'] as const)('the Move button names the wallet whil
   expect(screen.queryByText(error)).toBeNull();
   expect(screen.queryByRole('button', { name: action })).toBeNull();
   expect(m.f.sent).toHaveLength(0);
+});
+
+
+test('Move token chips follow both native selections without duplicate controls', async () => {
+  const m = mount();
+  const user = userEvent.setup();
+  await openMove(m, user);
+  for (const [name, value, symbol] of [['From Sepolia', 'USDT', 'tUSDT'], ['To Polkadex testnet', 'PDEX', 'PDEX']] as const) {
+    const picker = screen.getByRole('combobox', { name });
+    await user.selectOptions(picker, value);
+    for (const field of document.querySelectorAll('.move-token-field')) {
+      expect(field.querySelector('select')?.value).toBe(value);
+      expect(field.querySelector('.token-identity')?.textContent).toContain(symbol);
+    }
+  }
+});
+
+test('Move token picker maps a swap-first source selection to the opposite asset', async () => {
+  const m = mount();
+  const user = userEvent.setup();
+  await openMove(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  const swapFirst = (asset: string) => t('move.swapFirst', { asset });
+  await user.click(screen.getByRole('checkbox', { name: swapFirst('tUSDT') }));
+  const from = screen.getByRole('combobox', { name: 'From Polkadex testnet' }) as HTMLSelectElement;
+  const to = screen.getByRole('combobox', { name: 'To Sepolia' }) as HTMLSelectElement;
+  expect(from.value).toBe('USDT');
+  await user.selectOptions(from, 'PDEX');
+  expect(from.value).toBe('PDEX');
+  expect(to.value).toBe('USDT');
 });

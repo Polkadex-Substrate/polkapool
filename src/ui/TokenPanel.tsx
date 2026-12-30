@@ -9,6 +9,28 @@ import { wholeTokens } from './wholeTokens.tsx';
 type Asset = 'PDEX' | 'USDT';
 type Picker = { side: 'from' | 'to'; disabled: boolean; describedBy: string; choose: (from: Asset) => void };
 
+// The native menu owns focus, pointer input and keyboard selection. The
+// corresponding chip mirrors its value and wraps at enlarged text sizes.
+export function MoveTokenPicker({ asset, net, label, describedBy, disabled, onChange }: {
+  asset: Asset; net: Readonly<PolkadexNetworkConfig>; label: string; describedBy: string; disabled: boolean; onChange: (asset: Asset) => void;
+}) {
+  return <div className="move-token-field">
+    <span>{label}</span>
+    <div className="move-token-picker">
+      <select aria-label={label} aria-describedby={describedBy} value={asset} disabled={disabled}
+        onChange={e => onChange(e.target.value as Asset)}>
+        <option value="PDEX">{symbolOf(net, 'PDEX')}</option>
+        <option value="USDT">{symbolOf(net, 'USDT')}</option>
+      </select>
+      <span className="token-chip" aria-hidden="true">
+        <TokenIcon asset={asset} size={32} />
+        <span className="token-identity"><span>{symbolOf(net, asset)}</span><span className="token-name">{net.label}</span></span>
+        <ChevronIcon className="chev" />
+      </span>
+    </div>
+  </div>;
+}
+
 function LocalToken({ asset, net, picker }: { asset: Asset; net: Readonly<PolkadexNetworkConfig>; picker: Picker }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -85,7 +107,9 @@ export function TokenPanel(p: {
   const tagId = `${p.id}-tag`, balanceId = `${p.id}-balance`;
   const describedBy = [p.hintId, p.tag ? tagId : null, p.balance === null ? null : balanceId, p.issueId].filter(Boolean).join(' ');
   const picker = p.picker;
-  const names = [t('swap.token.pdex'), t(p.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')];
+  // Keep the network label attached to the native token on every page. The
+  // pool and swap cards should not identify the same PDEX differently.
+  const names = [p.net.label, t(p.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')];
   const [name, other] = p.asset === 'PDEX' ? names : names.reverse();
   const chip = picker ? <LocalToken asset={p.asset} net={p.net} picker={picker} /> : (
     <span className="token-chip" aria-hidden="true">
