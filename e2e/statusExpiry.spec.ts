@@ -1,7 +1,7 @@
 // Characterization of existing status enforcement using signed test fixtures.
 // Unlike the opt-in fidelity captures, these assertions run in normal CI.
 import { COPY } from '../src/copy/en.ts';
-import { expect, open, test } from './support/fixtures.ts';
+import { connection, expect, open, test } from './support/fixtures.ts';
 import { test as flowTest } from './support/flowFixtures.ts';
 
 test('an unknown signed message closes new operations without rendering the key', async ({ page, statusHost }) => {
@@ -29,6 +29,7 @@ flowTest('an open status page stays open a day later and keeps focus: a status f
   // No expiry: the file still counts at once. The jump also times out the connection, so the clock must run for it to come back.
   await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
   await page.clock.resume();
+  await expect(connection(page, COPY['network.connection.connected'])).toBeVisible({ timeout: 60_000 });
   await expect.poll(() => statusHost.requests).toBeGreaterThan(reads);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(help).toBeFocused();
