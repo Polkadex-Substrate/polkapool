@@ -53,8 +53,7 @@ export function MoveHistory({ svc, c, records, kept, onChecked, more }: {
       for (const r of records) {
         if (!active) return;
         const key = r.id + ':' + r.hash;
-        if (seen.has(key) || r.form.direction !== 'out' || !finalMove(r) || r.state === 'unreadable'
-          || !r.hash || r.finalSource || r.ended || pinMismatch(r, svc.net)) continue;
+        if (!finalMove(r) || seen.has(key)) continue;
         seen.add(key);
         await c.repairFinished(r.id);
       }

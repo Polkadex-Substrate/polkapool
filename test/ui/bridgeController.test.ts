@@ -774,3 +774,24 @@ test('repair only changes the matching receipt and preserves another tab’s ext
   expect(rows[1]).toMatchObject({ finalSource: { block: 12, hash: TX }, state: 'delivered', amount: '1000000', received: '999900' });
   f.c.stop();
 });
+
+test('repair supports the legacy single receipt and only adds its position', async () => {
+  const storage = memoryStorage();
+  const original = savedMove({ id: 'repair', state: 'delivered' });
+  storage.setItem('polkapool:v1:polkadex-testnet:move', encodeMoves([original]).slice(1, -1));
+  const f = setup(storage);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  expect(await f.c.repairFinished('repair')).toBe('complete');
+  expect(storage.getItem(MOVES_KEY)).toBe(encodeMoves([{ ...original, finalSource: { hash: TX, block: 12 } }]));
+  f.c.stop();
+});
+
+test.each(['', '[]', '{', encodeMoves([savedMove(), savedMove()])])('repair refuses removed or ambiguous storage %#', async raw => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  const repair = f.c.repairFinished('repair');
+  f.storage.setItem(MOVES_KEY, raw);
+  expect(await repair).toBe('unavailable');
+  expect(f.storage.getItem(MOVES_KEY)).toBe(raw);
+  f.c.stop();
+});

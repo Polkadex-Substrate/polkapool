@@ -1,4 +1,5 @@
-import { journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
+import { jsonItems } from '../../core/storage/unreadable.ts';
+import { legacyMovesKey, journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
 import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
 import { bridgeContracts, walletToken } from '../../config/bridge.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
@@ -23,7 +24,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, finalMoveBlock, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
+import { encodeMoves, finalMove, finalMoveBlock, parseMovesKeeping, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -545,7 +546,7 @@ export class MoveController {
 
   /** A final source read can restore the explorer position, never the receipt outcome. */
   async repairFinished(id: string): Promise<MoveCheckResult> {
-    if (this.stopped) return 'unavailable';
+    if (this.stopped || !this.s.unreadableKept) return 'unavailable';
     const r = this.s.history.find(v => v.id === id);
     if (!r || r.form.direction !== 'out' || !finalMove(r) || r.state === 'unreadable'
       || !r.hash || r.finalSource || r.ended || pinMismatch(r, this.d.net)) return 'complete';
@@ -561,11 +562,15 @@ export class MoveController {
 
       // Re-read after the asynchronous lookup. Never reinsert a removed row or
       // overwrite another tab's changes, including changes to other receipts.
-      const stored = readStoredMoves(this.d.storage, this.d.net);
+      const storage = this.d.storage!;
+      const raw = storage.getItem(this.key()) ?? storage.getItem(legacyMovesKey(this.d.net.id));
+      if (!raw) return 'unavailable';
+      const stored = parseMovesKeeping(raw, this.d.net, true);
       const index = stored.records.findIndex(v => v.id === id);
-      if (stored.rejected || index < 0 || encodeMoves([stored.records[index]!]) !== encodeMoves([r])) return 'unavailable';
-      stored.records[index] = updated;
-      this.d.storage!.setItem(this.key(), encodeMoves(stored.records));
+      if (stored.rejected || stored.duplicates || index < 0 || encodeMoves([stored.records[index]!]) !== encodeMoves([r])) return 'unavailable';
+      const rows = jsonItems(raw) ?? [raw];
+      rows[index] = JSON.stringify({ ...JSON.parse(rows[index]!), finalSource: updated.finalSource });
+      storage.setItem(this.key(), '[' + rows.join(',') + ']');
       this.update({ history: this.s.history.map(v => v === r ? updated : v),
         record: this.s.record === r ? updated : this.s.record });
       return 'complete';

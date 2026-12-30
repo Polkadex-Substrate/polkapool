@@ -126,3 +126,10 @@ test('Activity serializes repairs and does not retry missing positions on the ne
   expect(screen.getAllByRole('link', walletLink)).toHaveLength(1);
   expect(f.chain.source).toHaveBeenCalledTimes(2);
 });
+
+test('leaving Activity before the queue starts cancels all link lookups', async () => {
+  const f = activity(byBlock);
+  cleanup();
+  await flush();
+  expect(f.chain.source).not.toHaveBeenCalled();
+});
