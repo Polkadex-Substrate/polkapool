@@ -331,3 +331,16 @@ test('closing the header on Activity keeps inline discovery active', async () =>
   act(() => { window.dispatchEvent(new Event('focus')); });
   expect(screen.queryByRole('button', { name: 'Connect Talisman' })).not.toBeNull();
 });
+
+test('Activity emphasizes only the first available wallet and none while connecting', () => {
+  const win = { injectedWeb3: { 'polkadot-js': ext([]), talisman: ext([]) } };
+  const wallet = new WalletController({ win, storage: memory(), hash, genesisHash: null, setTimeout: () => 0 });
+  const snapshot = wallet.getSnapshot();
+  const { container, rerender } = render(<WalletConnectOptions wallet={wallet} snapshot={snapshot} primary />);
+  const choices = container.querySelectorAll('button.option');
+  expect(choices).toHaveLength(2);
+  expect([...container.querySelectorAll('.btn-cta')]).toEqual([choices[0]]);
+  rerender(<WalletConnectOptions wallet={wallet} snapshot={{ ...snapshot, status: 'connecting' }} primary />);
+  expect(container.querySelectorAll('button.option:disabled')).toHaveLength(2);
+  expect(container.querySelector('.btn-cta')).toBeNull();
+});

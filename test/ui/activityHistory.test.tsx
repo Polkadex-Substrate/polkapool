@@ -150,3 +150,21 @@ test('missing address verification cannot label an account history empty', () =>
   const p = laggingHistory(); p.svc.hash = null; p.select(ALICE);
   expect(screen.queryByText(savedMove().hash!)).toBeNull(); expect(empty()).toBeNull();
 });
+
+
+test('without a wallet, Activity leads with connection and keeps Import secondary', async () => {
+  const m = mountApp({ path: '/activity' });
+  await settle(m);
+  await screen.findByRole('heading', { name: t('nav.activity') });
+  const card = screen.getByRole('heading', { name: t('nav.activity') }).closest('section')!;
+  const connect = card.querySelector('.empty-action')! as HTMLElement;
+  const toolbar = card.querySelector('.backup')! as HTMLElement;
+  expect(connect.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const connectButton = within(connect).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
+  const importButton = within(toolbar).getByLabelText(t('activity.import'));
+  expect((connectButton as HTMLElement).classList.contains('btn-cta')).toBe(true);
+  expect(importButton.closest('label')?.classList.contains('btn-ghost')).toBe(true);
+  fireEvent.change(importButton, { target: { files: [new File(['x'.repeat(2_000_001)], 'big.json')] } });
+  const message = await screen.findByText(t('activity.import.tooLarge', { size: '2 MB' }));
+  expect(toolbar.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

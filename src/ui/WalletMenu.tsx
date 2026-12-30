@@ -103,7 +103,7 @@ function otherNetworkNote(label: string, n: number, counts: HiddenNetworks): str
  * marked, the accounts it leaves out for another network counted, and a way
  * out when the wanted account is not listed.
  */
-export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void }) {
+export function WalletConnectOptions({ wallet, snapshot, onDone, primary = false }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void; primary?: boolean }) {
   const svc = useAppServices();
   const menu = useWalletMenu();
   const empty = snapshot?.extensions.length === 0;
@@ -184,7 +184,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
           <section key={k} className="wallet-group" aria-label={label}>
             <h3 className="wallet-group-title">{label}</h3>
             {!s.enabled.includes(k) ? (
-              <button type="button" className="option" disabled={s.status === 'connecting'} onClick={() => requestAccess(() => wallet.connect(k))}>
+              <button type="button" className={primary && s.status !== 'connecting' && k === s.extensions.find(key => !s.enabled.includes(key)) ? 'option btn-cta' : 'option'} disabled={s.status === 'connecting'} onClick={() => requestAccess(() => wallet.connect(k))}>
                 <WalletIcon className="option-icon" />
                 <span>{t('wallet.connectWith', { name: label })}</span>
               </button>

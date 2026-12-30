@@ -284,6 +284,16 @@ export function ActivityPage() {
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
+      {!account && (
+        <div className="empty">
+          <EmptyIcon kind="wallet" className="empty-icon" />
+          <h2 className="empty-title">{t('activity.connectTitle')}</h2>
+          <p className="muted">{t('activity.connectPrompt')}</p>
+          <div className="empty-action activity-connect-action">
+            <WalletConnectOptions wallet={svc.wallet} snapshot={w} primary />
+          </div>
+        </div>
+      )}
       <div className="task-group backup">
         <div className="toolbar">
           <label className="btn btn-ghost btn-sm file">
@@ -316,16 +326,6 @@ export function ActivityPage() {
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       <div role="status" aria-live="polite" aria-label={t('activity.exportStatus')}>{exportMessage?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
       {(nearCap(records.length, ACTIVITY_CAP) || nearCap(listed.length, MOVE_HISTORY_CAP)) && <p className="note">{t('activity.nearLimit', { max: String(ACTIVITY_CAP) })}</p>}
-      {!account && (
-        <div className="empty">
-          <EmptyIcon kind="wallet" className="empty-icon" />
-          <h2 className="empty-title">{t('activity.connectTitle')}</h2>
-          <p className="muted">{t('activity.connectPrompt')}</p>
-          <div className="empty-action">
-            <WalletConnectOptions wallet={svc.wallet} snapshot={w} />
-          </div>
-        </div>
-      )}
       <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty && !(importFailed && failedHere)} />
     </section>
   );
