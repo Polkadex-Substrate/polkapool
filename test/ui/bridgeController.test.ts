@@ -795,3 +795,18 @@ test.each(['', '[]', '{', encodeMoves([savedMove(), savedMove()])])('repair refu
   expect(f.storage.getItem(MOVES_KEY)).toBe(raw);
   f.c.stop();
 });
+
+test('a link cannot grow valid history beyond the reload limit', async () => {
+  const storage = finishedMoveStorage();
+  const row = JSON.parse(storage.getItem(MOVES_KEY)!)[0];
+  row.extra = '';
+  row.extra = 'x'.repeat(2_000_000 - JSON.stringify([row]).length);
+  const raw = JSON.stringify([row]);
+  storage.setItem(MOVES_KEY, raw);
+  const f = setup(storage);
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  expect(await f.c.repairFinished('repair')).toBe('unavailable');
+  expect(f.storage.getItem(MOVES_KEY) === raw).toBe(true);
+  expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
+  f.c.stop();
+});
