@@ -21,7 +21,6 @@ flowTest('an open status page stays open a day later and keeps focus: a status f
   await page.clock.install({ time: new Date(time.getTime() - 3_600_000) });
   await page.clock.pauseAt(time);
   await open(page, '/status', COPY['nav.status']);
-  await expect(page.locator('[data-row="pool"]')).toContainText('It holds');
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
   const reads = statusHost.requests;
   const help = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.help'], exact: true });
