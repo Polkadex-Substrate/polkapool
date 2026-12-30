@@ -493,7 +493,7 @@ test('Move token picker maps a swap-first source selection to the opposite asset
   await openMove(m, user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   const swapFirst = (asset: string) => t('move.swapFirst', { asset });
-  await user.click(screen.getByRole('checkbox', { name: swapFirst('PDEX') }));
+  await user.click(screen.getByRole('checkbox', { name: swapFirst('tUSDT') }));
   const picker = screen.getByRole('button', { name: /PDEX Polkadex testnet, From Sepolia/ });
   await user.click(picker);
   await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
