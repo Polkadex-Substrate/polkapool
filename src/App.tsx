@@ -101,7 +101,7 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
             <span className="brand-name"><span className="brand-first">{t('app.name').slice(0, 5)}</span>{t('app.name').slice(5)}</span>
           </Link>
           <nav className="tabs" aria-label={t('nav.main')}>
-            <NavLink to="/" end>{t('nav.swap')}</NavLink>
+            <NavLink to={pathname === '/swap' ? '/swap' : '/'} end>{t('nav.swap')}</NavLink>
             <NavLink to="/pool">{t('nav.pool')}</NavLink>
             <NavLink to="/activity">{t('nav.activity')}</NavLink>
             <NavLink to="/status">{t('nav.status')}</NavLink>

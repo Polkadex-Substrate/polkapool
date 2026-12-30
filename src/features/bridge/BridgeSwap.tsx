@@ -26,7 +26,7 @@ import { useFocusMoveAfterReview } from '../../ui/focusHooks.ts';
 import { routeLegs, routeMoveOf, swapNeverHappened, swapLegOf, type RouteKind } from './route.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
 import { ChevronIcon, CloseIcon } from '../../ui/icons.tsx';
-import { TokenPicker } from '../../ui/TokenPanel.tsx';
+import { MoveTokenPicker } from '../../ui/TokenPanel.tsx';
 
 export interface BridgeProps { svc: AppServicesValue | null; localSwap: (routeAllows: () => boolean) => ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
@@ -243,9 +243,6 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     if (!canChoose(next, first)) { c.clearError(); return; }
     c.setForm({ direction: next, asset: token, text: '' }, first);
   };
-  const tokens = <>
-    <option value="PDEX">{symbolOf(svc.net, 'PDEX')}</option><option value="USDT">{symbolOf(svc.net, 'USDT')}</option>
-  </>;
   const pending = c.pending();
   const routeMove = route && route === s.workspace.route ? routeMoveOf(route, s.record, pending, s.routeSince) : null;
   // A previous arrival can still be resumed in Other Networks. Only show it in Buy if the tracker counts it.
@@ -521,24 +518,13 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {incoming ? polkadexWallet : ethereumWallet}
             </div>}
             <div className="token-panel">
-              <div className="move-token-field"><span>{t('move.from', { network: incoming ? chain : names.network })}</span>
-                <TokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} ariaLabel={`${symbolOf(svc.net, spend)} ${svc.net.label}, ${t('move.from', { network: incoming ? chain : names.network })}`} describedBy={tokenHint} disabled={blocked}
+              <MoveTokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} describedBy={tokenHint} disabled={blocked}
                   onChange={(from) => choose(direction, mixed ? opposite(from) : from, mixed)} />
-                {/* Keep the native control for form semantics and existing keyboard flows; the picker above is the visual control. */}
-                <select className="input move-token-select" aria-label={t('move.from', { network: incoming ? chain : names.network })} aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
-                  const from = e.target.value as AssetKey;
-                  choose(direction, mixed ? opposite(from) : from, mixed);
-                }}>{tokens}</select>
-              </div>
               {amount}
             </div>
             <div className="token-panel">
-              <div className="move-token-field"><span>{t('move.to', { network: incoming ? names.network : chain })}</span>
-                <TokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} ariaLabel={`${symbolOf(svc.net, asset)} ${svc.net.label}, ${t('move.to', { network: incoming ? names.network : chain })}`} describedBy={tokenHint} disabled={blocked}
+              <MoveTokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} describedBy={tokenHint} disabled={blocked}
                   onChange={(next) => choose(direction, next, mixed)} />
-                <select className="input move-token-select" aria-label={t('move.to', { network: incoming ? names.network : chain })} aria-describedby={tokenHint} value={asset} disabled={blocked}
-                  onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
-              </div>
               <label>{t(estimate ? 'move.estimateMinimum' : 'move.receiveAmount')}<output className="muted">{estimate?.minimum ?? t('value.unknown')}</output></label>
             </div>
             {!compact && linked}
