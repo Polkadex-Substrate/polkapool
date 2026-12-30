@@ -10,8 +10,8 @@ type Asset = 'PDEX' | 'USDT';
 type Picker = { side: 'from' | 'to'; disabled: boolean; describedBy: string; choose: (from: Asset) => void };
 
 /** The compact token chooser used by Swap and by the Other Networks form. */
-export function TokenPicker({ asset, net, label, disabled, onChange }: {
-  asset: Asset; net: Readonly<PolkadexNetworkConfig>; label: string; disabled: boolean; onChange: (asset: Asset) => void;
+export function TokenPicker({ asset, net, label, ariaLabel, describedBy, disabled, onChange }: {
+  asset: Asset; net: Readonly<PolkadexNetworkConfig>; label: string; ariaLabel?: string; describedBy?: string; disabled: boolean; onChange: (asset: Asset) => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -36,7 +36,7 @@ export function TokenPicker({ asset, net, label, disabled, onChange }: {
       else if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setOpen(true); }
     }}>
     <button ref={trigger} type="button" className="token-chip" disabled={disabled}
-      aria-haspopup="listbox" aria-expanded={open} aria-label={`${label} ${symbol}`} onClick={() => setOpen(!open)}>
+      aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel ?? `${label} ${symbol}`} aria-describedby={describedBy} onClick={() => setOpen(!open)}>
       <TokenIcon asset={asset} size={32} />
       <span className="token-identity"><span>{symbol}</span><span className="token-name">{net.label}</span></span>
       <ChevronIcon className="chev" />
