@@ -35,8 +35,8 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [390, 1], [390, 2], [320, 1]
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
-    const buttons = page.locator('.move-card form');
-    const button = (name: string) => buttons.getByRole('button', { name, exact: true });
+    const buttons = page.locator('.move-card .move-wallets');
+    const button = (name: string) => buttons.getByRole('button', { name, exact: true }).first();
     const eth = button(COPY['move.connectEthereum']);
     const local = button(COPY['move.connectPolkadex']);
     const stop = button(COPY['move.disconnectEthereum']);
@@ -157,10 +157,11 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       await connect.press('Enter');
       await expect(alert).toHaveText(COPY['move.evmWalletAddress']);
       await expect(connect).toBeEnabled();
-      await expect(page.getByRole('button', { name: COPY['wallet.connectWallet'], exact: true })).toHaveCount(0);
+      const walletButtons = page.locator('.move-card .move-wallets');
+      await expect(walletButtons.getByRole('button', { name: COPY['wallet.connectWallet'], exact: true })).toHaveCount(0);
       await capture('invalid-account', alert);
       await connect.press('Enter');
-      await expect(page.getByRole('button', { name: COPY['wallet.connectWallet'], exact: true })).toBeVisible();
+      await expect(walletButtons.getByRole('button', { name: COPY['wallet.connectWallet'], exact: true })).toBeVisible();
       await expect(alert).toHaveCount(0);
       const requests = await page.evaluate(() => (window as unknown as { requests: string[] }).requests);
       expect(requests).toEqual([
