@@ -45,7 +45,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(swap).toBeChecked({ checked: first });
       await expect(amount).toHaveValue('12.50');
       await expect(address).toHaveValue(recipient);
-      await expect(page.getByRole('button', { name: COPY['move.polkadexConnected'] })).toBeVisible();
+      await expect(page.getByRole('button', { name: COPY['wallet.connectWallet'] })).toBeVisible();
       await expect(page.getByRole('button', { name: COPY['move.connectEthereum'] })).toBeVisible();
       const steps = [t('move.stepOut', { chain }), COPY['move.stepDelivery']];
       if (first) steps.unshift(COPY['move.stepSwap']);
