@@ -346,7 +346,9 @@ test.each(['before', 'during'] as const)('a wrong sender chain %s wallet selecti
   }
   expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(moveCard().getByRole('button', { name: t('wallet.connectWallet') })).toBeTruthy();
+  expect(moveCard().getByRole('button', { name: t('move.connectPolkadex') })).toBeTruthy();
+  expect(moveCard().queryByText(t('move.polkadexLinked'))).toBeNull();
+  expect(moveCard().getByText(t('move.ethereumLinked'))).toBeTruthy();
   expect(screen.getByText(t('move.wrongNetwork', { chain: 'Sepolia' }))).toBeTruthy();
 });
 
@@ -463,29 +465,19 @@ test.each(['connect', 'switch'] as const)('the Move button names the wallet whil
 });
 
 
-test('Move token pickers update the hidden form controls for both sides', async () => {
+test('Move token chips follow both native selections without duplicate controls', async () => {
   const m = mount();
   const user = userEvent.setup();
   await openMove(m, user);
-  const fromPicker = screen.getByRole('button', { name: /PDEX Polkadex testnet, From Sepolia/ });
-  expect(fromPicker.textContent).toContain('PDEX Polkadex testnet');
-  await user.click(fromPicker);
-  await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
-  const from = screen.getByRole('combobox', { name: 'From Sepolia' }) as HTMLSelectElement;
-  expect(from.value).toBe('USDT');
-  // Exercise the same visible picker again in the opposite direction so the
-  // first Move token field's onChange path is covered independently of its initial value.
-  await user.click(screen.getByRole('button', { name: /tUSDT Polkadex testnet, From Sepolia/ }));
-  await user.click(screen.getByRole('option', { name: /PDEX Polkadex testnet/ }));
-  expect(from.value).toBe('PDEX');
-
-  const toPicker = screen.getByRole('button', { name: /PDEX Polkadex testnet, To Polkadex testnet/ });
-  await user.click(toPicker);
-  await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
-  const to = screen.getByRole('combobox', { name: 'To Polkadex testnet' }) as HTMLSelectElement;
-  expect(to.value).toBe('USDT');
+  for (const [name, value, symbol] of [['From Sepolia', 'USDT', 'tUSDT'], ['To Polkadex testnet', 'PDEX', 'PDEX']] as const) {
+    const picker = screen.getByRole('combobox', { name });
+    await user.selectOptions(picker, value);
+    for (const field of document.querySelectorAll('.move-token-field')) {
+      expect(field.querySelector('select')?.value).toBe(value);
+      expect(field.querySelector('.token-identity')?.textContent).toContain(symbol);
+    }
+  }
 });
-
 
 test('Move token picker maps a swap-first source selection to the opposite asset', async () => {
   const m = mount();
@@ -494,11 +486,10 @@ test('Move token picker maps a swap-first source selection to the opposite asset
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   const swapFirst = (asset: string) => t('move.swapFirst', { asset });
   await user.click(screen.getByRole('checkbox', { name: swapFirst('tUSDT') }));
-  const picker = screen.getByRole('button', { name: /tUSDT Polkadex testnet, From Polkadex testnet/ });
-  await user.click(picker);
-  await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /PDEX Polkadex testnet/ }));
   const from = screen.getByRole('combobox', { name: 'From Polkadex testnet' }) as HTMLSelectElement;
   const to = screen.getByRole('combobox', { name: 'To Sepolia' }) as HTMLSelectElement;
+  expect(from.value).toBe('USDT');
+  await user.selectOptions(from, 'PDEX');
   expect(from.value).toBe('PDEX');
   expect(to.value).toBe('USDT');
 });

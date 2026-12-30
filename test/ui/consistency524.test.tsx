@@ -13,6 +13,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 test('the explicit /swap hash route opens the Swap page', async () => {
   const m = mountApp({ path: '/swap' });
   await settle(m);
+  expect(screen.getByRole('link', { name: t('nav.swap') }).getAttribute('aria-current')).toBe('page');
   expect(await screen.findByRole('heading', { level: 1, name: t('nav.swap') })).toBeTruthy();
 });
 
@@ -21,8 +22,12 @@ test('Other Networks exposes one token picker control with the move context', as
   await settle(m);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  const pickers = screen.getAllByRole('button', { name: /^PDEX Polkadex testnet,/ });
-  expect(new Set(pickers.map(picker => picker.getAttribute('aria-label'))).size).toBe(2);
-  expect(pickers.every(picker => picker.getAttribute('aria-describedby'))).toBe(true);
-  expect(screen.queryByRole('button', { name: 'From Polkadex testnet PDEX' })).toBeNull();
+  const fields = document.querySelectorAll('.move-token-field');
+  expect(fields).toHaveLength(2);
+  for (const field of fields) {
+    expect(field.querySelectorAll('button, select')).toHaveLength(1);
+    expect(field.querySelector('select')?.getAttribute('aria-describedby')).toBeTruthy();
+    expect(field.querySelector('.token-chip svg')).toBeTruthy();
+    expect(field.querySelector('.token-name')?.textContent).toBe('Polkadex testnet');
+  }
 });
