@@ -284,19 +284,6 @@ export function ActivityPage() {
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
-      <div className="task-group backup">
-        <div className="toolbar">
-          <label className="btn btn-ghost btn-sm file">
-            {t('activity.import')}
-            <input ref={importInput} type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
-          </label>
-          <button type="button" className="btn btn-ghost btn-sm" aria-describedby={exportEmpty ? undefined : "activity-export-scope activity-export-recovery"} onClick={onExport} disabled={exportEmpty}>{t('activity.export')}</button>
-        </div>
-        {!exportEmpty && <>
-          <p id="activity-export-scope" className="muted small">{t('activity.exportScope')}</p>
-          <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
-        </>}
-      </div>
       <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
         {reading ? <p className="note">{t('activity.importReading')}</p>
           : importMessage?.split('\n').map((line) => <p key={`${importAttempt}:${line}`} className={importFailed ? 'note note-error' : 'note'}>{line}</p>)}
@@ -321,11 +308,24 @@ export function ActivityPage() {
           <EmptyIcon kind="wallet" className="empty-icon" />
           <h2 className="empty-title">{t('activity.connectTitle')}</h2>
           <p className="muted">{t('activity.connectPrompt')}</p>
-          <div className="empty-action">
-            <WalletConnectOptions wallet={svc.wallet} snapshot={w} />
+          <div className="empty-action activity-connect-action">
+            <WalletConnectOptions wallet={svc.wallet} snapshot={w} primary />
           </div>
         </div>
       )}
+      <div className="task-group backup">
+        <div className="toolbar">
+          <label className="btn btn-ghost btn-sm file">
+            {t('activity.import')}
+            <input ref={importInput} type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+          <button type="button" className="btn btn-ghost btn-sm" aria-describedby={exportEmpty ? undefined : "activity-export-scope activity-export-recovery"} onClick={onExport} disabled={exportEmpty}>{t('activity.export')}</button>
+        </div>
+        {!exportEmpty && <>
+          <p id="activity-export-scope" className="muted small">{t('activity.exportScope')}</p>
+          <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
+        </>}
+      </div>
       <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty && !(importFailed && failedHere)} />
     </section>
   );
