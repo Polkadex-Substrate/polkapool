@@ -1,8 +1,7 @@
 // #225. Render the simulated workspaces with the production styles.
 // No app scripts or wallet connections in these static captures.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { t } from '../src/copy/en.ts';
@@ -10,7 +9,8 @@ import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 
 test('Staged guidance before and after a simulated swap or transfer', async ({ page, request }, info) => {
-  const dir = mkdtempSync(join(tmpdir(), 'stage-preview-'));
+  const dir = join(process.cwd(), 'test-results', 'stage-preview');
+  mkdirSync(dir, { recursive: true });
   try {
     execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', 'test/ui/bridgeScreens.test.tsx', 'test/ui/routeScreens.test.tsx',
       '-t', 'move in requires an explicit review|swap then move requires finalized actual proceeds|starting a staged swap handles pending|Move action alert|a restored swap proven absent|a missing swap runtime capability'], {
