@@ -635,7 +635,8 @@ test('a finished outbound move without its source block gets one lookup for the 
   await flush();
   // Reload does not read finished rows implicitly; the Activity row requests this repair when its link is missing.
   expect(f.chain.source).not.toHaveBeenCalled();
-  expect(await resumed.repairFinished('savedmove')).toBe('complete');
+  const reloaded = resumed.getSnapshot().history[0]!;
+  expect(await resumed.repairFinished(reloaded.id)).toBe('complete');
   expect(f.chain.source).toHaveBeenCalledTimes(1);
   expect(resumed.getSnapshot().history[0]).toMatchObject({ state: 'delivered', finalSource: { hash: TX, block: 12 } });
   resumed.stop();
