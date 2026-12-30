@@ -284,25 +284,6 @@ export function ActivityPage() {
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
-      <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
-        {reading ? <p className="note">{t('activity.importReading')}</p>
-          : importMessage?.split('\n').map((line) => <p key={`${importAttempt}:${line}`} className={importFailed ? 'note note-error' : 'note'}>{line}</p>)}
-      </div>
-      {reading && <button ref={cancelImport} type="button" className="btn btn-secondary btn-sm" onClick={() => {
-        importVersion.current++; endRead(); setImportMessage(t('activity.importCancelled'));
-      }}>{t('activity.cancelImport')}</button>}
-      {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
-      {movesPending && (svc.moveLoadFailed
-        ? <div className="note note-error"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} className="btn btn-secondary btn-sm" /><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>
-        : <p className="muted small" role="status">{t(!svc.session ? 'activity.movesConnecting' : 'activity.movesLoading')}</p>)}
-      {asideCount !== null && asideCount > 0 && <p className="note note-warn" role="alert">{t('activity.unreadable', { n: String(asideCount) })}</p>}
-      {asideCount === null && <p className="note note-warn" role="alert">{t('activity.historyIncomplete')}</p>}
-      {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
-      <ActivitySaveStatus key={svc.net.id} activity={svc.activity} move={svc.move} />
-      {svc.move && <SwapRecoverySaveStatus key={`recovery:${svc.net.id}`} c={svc.move} />}
-      {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
-      <div role="status" aria-live="polite" aria-label={t('activity.exportStatus')}>{exportMessage?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
-      {(nearCap(records.length, ACTIVITY_CAP) || nearCap(listed.length, MOVE_HISTORY_CAP)) && <p className="note">{t('activity.nearLimit', { max: String(ACTIVITY_CAP) })}</p>}
       {!account && (
         <div className="empty">
           <EmptyIcon kind="wallet" className="empty-icon" />
@@ -326,6 +307,25 @@ export function ActivityPage() {
           <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
         </>}
       </div>
+      <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
+        {reading ? <p className="note">{t('activity.importReading')}</p>
+          : importMessage?.split('\n').map((line) => <p key={`${importAttempt}:${line}`} className={importFailed ? 'note note-error' : 'note'}>{line}</p>)}
+      </div>
+      {reading && <button ref={cancelImport} type="button" className="btn btn-secondary btn-sm" onClick={() => {
+        importVersion.current++; endRead(); setImportMessage(t('activity.importCancelled'));
+      }}>{t('activity.cancelImport')}</button>}
+      {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
+      {movesPending && (svc.moveLoadFailed
+        ? <div className="note note-error"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} className="btn btn-secondary btn-sm" /><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>
+        : <p className="muted small" role="status">{t(!svc.session ? 'activity.movesConnecting' : 'activity.movesLoading')}</p>)}
+      {asideCount !== null && asideCount > 0 && <p className="note note-warn" role="alert">{t('activity.unreadable', { n: String(asideCount) })}</p>}
+      {asideCount === null && <p className="note note-warn" role="alert">{t('activity.historyIncomplete')}</p>}
+      {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
+      <ActivitySaveStatus key={svc.net.id} activity={svc.activity} move={svc.move} />
+      {svc.move && <SwapRecoverySaveStatus key={`recovery:${svc.net.id}`} c={svc.move} />}
+      {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
+      <div role="status" aria-live="polite" aria-label={t('activity.exportStatus')}>{exportMessage?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
+      {(nearCap(records.length, ACTIVITY_CAP) || nearCap(listed.length, MOVE_HISTORY_CAP)) && <p className="note">{t('activity.nearLimit', { max: String(ACTIVITY_CAP) })}</p>}
       <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty && !(importFailed && failedHere)} />
     </section>
   );
