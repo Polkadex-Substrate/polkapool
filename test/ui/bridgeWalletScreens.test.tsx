@@ -468,6 +468,7 @@ test('Move token pickers update the hidden form controls for both sides', async 
   const user = userEvent.setup();
   await openMove(m, user);
   const fromPicker = screen.getByRole('button', { name: /PDEX Polkadex testnet, From Sepolia/ });
+  expect(fromPicker.textContent).toContain('PDEX Polkadex testnet');
   await user.click(fromPicker);
   await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
   const from = screen.getByRole('combobox', { name: 'From Sepolia' }) as HTMLSelectElement;
@@ -478,7 +479,7 @@ test('Move token pickers update the hidden form controls for both sides', async 
   await user.click(screen.getByRole('option', { name: /PDEX Polkadex testnet/ }));
   expect(from.value).toBe('PDEX');
 
-  const toPicker = screen.getByRole('button', { name: /tUSDT Polkadex testnet, To Polkadex testnet/ });
+  const toPicker = screen.getByRole('button', { name: /PDEX Polkadex testnet, To Polkadex testnet/ });
   await user.click(toPicker);
   await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
   const to = screen.getByRole('combobox', { name: 'To Polkadex testnet' }) as HTMLSelectElement;
