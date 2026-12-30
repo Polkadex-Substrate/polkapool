@@ -630,6 +630,7 @@ test('a finished outbound move without its source block gets one lookup for the 
   f.storage.setItem(key, JSON.stringify(saved));
   const resumed = new MoveController(f.deps);
   vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  vi.mocked(f.chain.source).mockClear();
   resumed.start();
   await flush();
   // Reload does not read finished rows implicitly; the Activity row requests this repair when its link is missing.
