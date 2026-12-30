@@ -299,7 +299,6 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 .card-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 36px; }
 .card-title { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-.trade-workspace .card-title { font-size: 28px; font-weight: 700; letter-spacing: -0.035em; }
 .page-card { max-width: 720px; padding: 20px 24px 24px; }
 
 .wallet-menu, .settings-anchor { position: relative; }
@@ -914,7 +913,6 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 
 @media (max-width: 520px) {
   .trade-workspace > .swap-card { padding: 16px; }
-  .trade-workspace .card-title { font-size: 24px; }
   .trade-workspace .card-head { gap: 8px; margin-bottom: 16px; }
   .settings-button { padding: 0 10px; }
   .settings-button > span { display: none; }
