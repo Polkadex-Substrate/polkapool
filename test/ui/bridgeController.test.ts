@@ -741,3 +741,16 @@ test('a finished move ignores a block outside the signing window', async () => {
   expect(f.c.getSnapshot().history[0]!.finalSource).toBeUndefined();
   f.c.stop();
 });
+
+test('a link repair cannot write when unreadable journey recovery failed', async () => {
+  const storage = finishedMoveStorage();
+  storage.setItem('polkapool:v1:polkadex-testnet:journey', '{');
+  const write = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+  const f = setup(storage);
+  expect(f.c.getSnapshot().unreadableKept).toBe(false);
+  write.mockClear();
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, block: 12 });
+  expect(await f.c.repairFinished('repair')).toBe('unavailable');
+  expect(write).not.toHaveBeenCalled();
+  f.c.stop();
+});
