@@ -522,7 +522,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             </div>}
             <div className="token-panel">
               <div className="move-token-field"><span>{t('move.from', { network: incoming ? chain : names.network })}</span>
-                <TokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} ariaLabel={`${symbolOf(svc.net, spend)} ${incoming ? chain : names.network}`} describedBy={tokenHint} disabled={blocked}
+                <TokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} ariaLabel={`${symbolOf(svc.net, spend)} ${svc.net.label}, ${t('move.from', { network: incoming ? chain : names.network })}`} describedBy={tokenHint} disabled={blocked}
                   onChange={(from) => choose(direction, mixed ? opposite(from) : from, mixed)} />
                 {/* Keep the native control for form semantics and existing keyboard flows; the picker above is the visual control. */}
                 <select className="input move-token-select" aria-label={t('move.from', { network: incoming ? chain : names.network })} aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
@@ -534,7 +534,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             </div>
             <div className="token-panel">
               <div className="move-token-field"><span>{t('move.to', { network: incoming ? names.network : chain })}</span>
-                <TokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} ariaLabel={`${symbolOf(svc.net, asset)} ${incoming ? names.network : chain}`} describedBy={tokenHint} disabled={blocked}
+                <TokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} ariaLabel={`${symbolOf(svc.net, asset)} ${svc.net.label}, ${t('move.to', { network: incoming ? names.network : chain })}`} describedBy={tokenHint} disabled={blocked}
                   onChange={(next) => choose(direction, next, mixed)} />
                 <select className="input move-token-select" aria-label={t('move.to', { network: incoming ? names.network : chain })} aria-describedby={tokenHint} value={asset} disabled={blocked}
                   onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
