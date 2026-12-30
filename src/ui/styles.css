@@ -163,7 +163,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 .tabs a {
   display: inline-flex; align-items: center; justify-content: center;
-  min-height: 36px; padding: 0 16px; border-radius: 999px;
+  min-width: 44px; min-height: 44px; padding: 0 16px; border-radius: 999px;
   color: var(--text-2); text-decoration: none; font-size: 14px; font-weight: 500; white-space: nowrap;
   transition: color 0.2s ease, background-color 0.2s ease;
 }
@@ -214,7 +214,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   .topbar-end { grid-area: end; }
   .tabs { grid-area: tabs; display: flex; flex-wrap: wrap; width: 100%; }
   /* Keep each label's intrinsic width at enlarged text sizes, then share spare space. */
-  .tabs a { flex: 1 0 auto; min-width: 0; min-height: 40px; padding: 0 4px; font-size: 13px; }
+  .tabs a { flex: 1 0 auto; padding: 0 4px; font-size: 13px; }
   .main { padding: 16px 16px 32px; }
 }
 @media (max-width: 420px) {
@@ -302,6 +302,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .page-card { max-width: 720px; padding: 20px 24px 24px; }
 
 .wallet-menu, .settings-anchor { position: relative; }
+.wallet-menu > button, .settings-button { min-width: 44px; min-height: 44px; }
 
 .popover {
   position: absolute; right: 0; top: calc(100% + 8px); z-index: 30;
@@ -905,6 +906,20 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 /* ---- Phones -------------------------------------------------------------- */
 
 @media (max-width: 520px) {
+  /* Keep the quote and action together. Leave the form in normal flow so
+     warnings and enlarged text can push the action down without overlap. */
+  .topbar-inner { padding-block: 4px; row-gap: 6px; }
+  .main:has(> .swap-workspace) { padding-top: 8px; }
+  .swap-workspace > .move-tabs { margin-bottom: 8px; }
+  .swap-workspace > .guided-routes { margin-bottom: 6px; }
+  .trade-workspace.swap-workspace > .swap-card { padding-top: 6px; }
+  .swap-workspace .swap-card .card-head { margin-bottom: 4px; }
+  .swap-workspace .token-panel { padding-inline: 12px; }
+  .swap-workspace .token-panel:first-child { padding-top: 8px; }
+  .swap-workspace .panel-main:has(.local-token) { margin: 2px 0; }
+  .swap-workspace .quote-summary .quote-essentials { margin-top: 8px; padding-block: 6px; gap: 4px; }
+  .swap-workspace .quote-summary .details-row { margin-top: 4px; }
+  .swap-workspace .swap-card .swap-form .cta-bar { margin-top: 8px; padding-top: 0; }
   .trade-workspace > .swap-card { padding: 16px; }
   .trade-workspace .card-title { font-size: 24px; }
   .trade-workspace .card-head { gap: 8px; margin-bottom: 16px; }
@@ -929,6 +944,11 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
     margin: 12px -16px -16px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
     background: var(--surface); border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   }
+}
+
+@media (min-width: 375px) and (max-width: 520px) {
+  /* The network label fits on one line here. Narrower phones need room for the amount. */
+  .swap-workspace .local-token { max-width: min(100%, 11rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
