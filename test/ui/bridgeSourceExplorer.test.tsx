@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { useEffect, useSyncExternalStore } from "react";
-import { memoryStorage, flush } from "../helpers/fakeSession.ts";
-import { encodeMoves } from "../../src/features/bridge/history.ts";
+import { useEffect, useSyncExternalStore } from 'react';
+import { memoryStorage, flush } from '../helpers/fakeSession.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -85,7 +85,7 @@ test('a known final block cannot enable links on the shipped testnet', () => {
 function activity(net: Readonly<PolkadexNetworkConfig>, count = 1) {
   const storage = memoryStorage();
   storage.setItem('polkapool:v2:polkadex-testnet:moves', encodeMoves(Array.from({ length: count }, (_, i) =>
-    savedMove({ id: 'finished' + i, hash: HASH, state: 'delivered' }))));
+    savedMove({ id: 'finished' + i, hash: i ? '0x' + '66'.repeat(32) : HASH, state: 'delivered' }))));
   const f = moveSetup({ net, storage, sourceGate: async () => ({ state: 'failed', block: 12 }) });
   f.c.stop();
   const svc = { net, hash, factories: { now: () => 1000 } } as AppServicesValue;
@@ -110,4 +110,19 @@ test.each([configured, TESTNET])('no block scan for an explorer that does not us
   const f = activity(net);
   await flush();
   expect(f.chain.source).not.toHaveBeenCalled();
+});
+
+test('Activity serializes repairs and does not retry missing positions on the next render', async () => {
+  const f = activity(byBlock, 2);
+  let release!: () => void;
+  vi.mocked(f.chain.source).mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ state: 'pending' });
+  }));
+  await flush();
+  expect(f.chain.source).toHaveBeenCalledTimes(1);
+  release();
+  await screen.findByRole('link', walletLink);
+  await flush();
+  expect(screen.getAllByRole('link', walletLink)).toHaveLength(1);
+  expect(f.chain.source).toHaveBeenCalledTimes(2);
 });

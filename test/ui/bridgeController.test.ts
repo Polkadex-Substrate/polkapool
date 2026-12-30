@@ -754,3 +754,23 @@ test('a link repair cannot write when unreadable journey recovery failed', async
   expect(write).not.toHaveBeenCalled();
   f.c.stop();
 });
+
+test('a confirmed outcome without a block never produces an explorer link', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed' });
+  expect(await f.c.repairFinished('repair')).toBe('pending');
+  f.c.stop();
+});
+
+test('repair only changes the matching receipt and preserves another tab’s extra move', async () => {
+  const f = setup(finishedMoveStorage());
+  vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed', block: 12 });
+  const repair = f.c.repairFinished('repair');
+  const extra = savedMove({ id: 'extra', hash: '0x' + '66'.repeat(32) });
+  f.storage.setItem(MOVES_KEY, encodeMoves([extra, savedMove({ id: 'repair', state: 'delivered' })]));
+  expect(await repair).toBe('complete');
+  const rows = JSON.parse(f.storage.getItem(MOVES_KEY)!);
+  expect(rows[0]).toEqual(JSON.parse(encodeMoves([extra]))[0]);
+  expect(rows[1]).toMatchObject({ finalSource: { block: 12, hash: TX }, state: 'delivered', amount: '1000000', received: '999900' });
+  f.c.stop();
+});
