@@ -227,9 +227,14 @@ for (const [width, scale] of routeSizes) {
         await page.keyboard.press('Tab');
         await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
       }
+      const sourceToken = value === 'in' ? 'PDEX Polkadex testnet, From Sepolia' : 'PDEX Polkadex testnet, From Polkadex testnet';
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: sourceToken, exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
       const source = value === 'in' ? 'From Sepolia' : 'From Polkadex testnet';
       await expect(page.getByRole('combobox', { name: source, exact: true })).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(page.getByRole('button', { name: sourceToken, exact: true })).toBeFocused();
       for (const name of buttons.reverse()) {
         await page.keyboard.press('Shift+Tab');
         await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
