@@ -63,7 +63,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [390, 1], [390, 2], [320, 1]
     await capture('connect', local);
     await local.press('Enter');
     await page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }).press('Enter');
-    await expect(button(COPY['move.polkadexConnected'])).toBeVisible();
+    await expect(button(COPY['wallet.connectWallet'])).toBeVisible();
     await eth.press('Enter');
     const primary = page.locator('form:has(.move-wallets) button[type=submit]');
     try {
@@ -75,7 +75,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [390, 1], [390, 2], [320, 1]
     } finally {
       await page.evaluate(() => window.dispatchEvent(new Event('test:grant-access')));
     }
-    await expect(button(COPY['move.ethereumConnected'])).toBeVisible();
+    await expect(button(COPY['wallet.connectWallet'])).toBeVisible();
     await expect(stop).toBeEnabled();
     await capture('connected', stop);
     await page.evaluate(() => window.dispatchEvent(new Event('test:lost-wallet')));
@@ -88,7 +88,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [390, 1], [390, 2], [320, 1]
     await stop.press('Enter');
     await expect(eth).toBeEnabled();
     await expect(alert).toHaveCount(0);
-    await expect(button(COPY['move.polkadexConnected'])).toBeVisible();
+    await expect(button(COPY['wallet.connectWallet'])).toBeVisible();
     const requests = await page.evaluate(() => (window as unknown as { requests: string[] }).requests);
     expect([...new Set(requests)].sort()).toEqual(['eth_accounts', 'eth_chainId', 'eth_requestAccounts']);
     expect(wallet.signed).toHaveLength(0);
@@ -157,10 +157,10 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       await connect.press('Enter');
       await expect(alert).toHaveText(COPY['move.evmWalletAddress']);
       await expect(connect).toBeEnabled();
-      await expect(page.getByRole('button', { name: COPY['move.ethereumConnected'], exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: COPY['wallet.connectWallet'], exact: true })).toHaveCount(0);
       await capture('invalid-account', alert);
       await connect.press('Enter');
-      await expect(page.getByRole('button', { name: COPY['move.ethereumConnected'], exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: COPY['wallet.connectWallet'], exact: true })).toBeVisible();
       await expect(alert).toHaveCount(0);
       const requests = await page.evaluate(() => (window as unknown as { requests: string[] }).requests);
       expect(requests).toEqual([
