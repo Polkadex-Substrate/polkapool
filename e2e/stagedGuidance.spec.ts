@@ -45,6 +45,9 @@ test('Staged guidance before and after a simulated swap or transfer', async ({ p
           await page.setViewportSize({ width, height: 900 });
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           const card = page.locator(state === 'swapUnavailable' ? '.swap-card' : '.move-card');
+          for (const field of await card.locator('.move-token-field').all()) {
+            expect(await field.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+          }
           expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
           for (const label of labels) {
             const target = card.getByText(label, { exact: true });

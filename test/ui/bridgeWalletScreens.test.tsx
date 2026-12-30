@@ -494,9 +494,11 @@ test('Move token picker maps a swap-first source selection to the opposite asset
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   const swapFirst = (asset: string) => t('move.swapFirst', { asset });
   await user.click(screen.getByRole('checkbox', { name: swapFirst('tUSDT') }));
-  const picker = screen.getByRole('button', { name: /PDEX Polkadex testnet, From Sepolia/ });
+  const picker = screen.getByRole('button', { name: /tUSDT Polkadex testnet, From Polkadex testnet/ });
   await user.click(picker);
-  await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
-  const from = screen.getByRole('combobox', { name: 'From Sepolia' }) as HTMLSelectElement;
+  await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /PDEX Polkadex testnet/ }));
+  const from = screen.getByRole('combobox', { name: 'From Polkadex testnet' }) as HTMLSelectElement;
+  const to = screen.getByRole('combobox', { name: 'To Sepolia' }) as HTMLSelectElement;
   expect(from.value).toBe('PDEX');
+  expect(to.value).toBe('USDT');
 });
