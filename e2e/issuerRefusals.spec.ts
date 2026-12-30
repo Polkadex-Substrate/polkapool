@@ -1,15 +1,15 @@
 // #225. Static previews of the mounted form with mocked issuer responses.
 // The production configuration does not enable this check on testnet.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { t } from '../src/copy/en.ts';
 import { enlarge } from './support/enlarge.ts';
 
 test('issuer refusals at both widths with normal and doubled text', async ({ page, request }, info) => {
-  const dir = mkdtempSync(join(tmpdir(), 'issuer-preview-'));
+  const dir = join(process.cwd(), 'test-results', 'issuer-preview');
+  mkdirSync(dir, { recursive: true });
   try {
     execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', 'test/ui/issuerRefusals.test.tsx'], {
       env: { ...process.env, POLKAPOOL_PAYOUT_PREVIEWS: dir }, timeout: 60_000,
