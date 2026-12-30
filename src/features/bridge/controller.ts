@@ -23,7 +23,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
+import { encodeMoves, finalMove, finalMoveBlock, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -236,7 +236,6 @@ export class MoveController {
   /** Saved moves waiting for the reload pass, and how many readers of this lifetime run. */
   private queue: string[] = [];
   private readers = 0;
-  /** Finished rows are repaired only when the Activity row asks for its missing explorer position. */
   private repairing = new Set<string>();
   private s: MoveSnapshot;
   // The editable transfer form may be repurposed after Back. The recovery
@@ -536,8 +535,6 @@ export class MoveController {
     this.offRuntime = this.d.session.onRuntimeChange(() => { this.version++; this.update({ review: null, error: 'move.changed' }); });
     void this.poll();
     // The active move is read by the regular check above; the reload pass reads the rest.
-    // A finished outbound row may have been saved before the explorer's block-aware link was introduced.
-    // Read that source once as well; it changes only the link position, never the move result.
     this.sweep(this.s.unchecked.filter((id) => id !== this.s.record?.id));
   }
   stop(): void {
@@ -546,28 +543,32 @@ export class MoveController {
     if (this.timer !== null) this.d.clearTimeout(this.timer);
   }
 
-  /**
-   * Recover the source block for one finished outbound move when its Activity row
-   * has no explorer position. Reload never performs this read implicitly, so
-   * finished rows remain immutable until the missing link is actually requested.
-   */
+  /** A final source read can restore the explorer position, never the receipt outcome. */
   async repairFinished(id: string): Promise<MoveCheckResult> {
     if (this.stopped) return 'unavailable';
-    const r = this.s.history.find((v) => v.id === id);
+    const r = this.s.history.find(v => v.id === id);
     if (!r || r.form.direction !== 'out' || !finalMove(r) || r.state === 'unreadable'
       || !r.hash || r.finalSource || r.ended || pinMismatch(r, this.d.net)) return 'complete';
     if (this.repairing.has(id)) return 'busy';
     this.repairing.add(id);
     const lifetime = this.pollLifetime;
     try {
-      const next = await this.read(r);
-      if (this.stopped || lifetime !== this.pollLifetime) return 'unavailable';
-      const saved = this.noDowngrade(next, r.hash);
-      if (saved.finalSource) {
-        this.record(saved, false);
-        return 'complete';
-      }
-      return 'pending';
+      const result = await this.d.session.bridge!.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
+      if (this.stopped || lifetime !== this.pollLifetime || !this.s.history.includes(r)) return 'unavailable';
+      if ((result.state !== 'sent' && result.state !== 'failed') || result.block === undefined) return 'pending';
+      const updated = { ...r, finalSource: { hash: r.hash, block: result.block } };
+      if (finalMoveBlock(updated) === undefined) return 'pending';
+
+      // Re-read after the asynchronous lookup. Never reinsert a removed row or
+      // overwrite another tab's changes, including changes to other receipts.
+      const stored = readStoredMoves(this.d.storage, this.d.net);
+      const index = stored.records.findIndex(v => v.id === id);
+      if (stored.rejected || index < 0 || encodeMoves([stored.records[index]!]) !== encodeMoves([r])) return 'unavailable';
+      stored.records[index] = updated;
+      this.d.storage!.setItem(this.key(), encodeMoves(stored.records));
+      this.update({ history: this.s.history.map(v => v === r ? updated : v),
+        record: this.s.record === r ? updated : this.s.record });
+      return 'complete';
     } catch {
       return 'error';
     } finally {
@@ -589,8 +590,8 @@ export class MoveController {
   }
   private async reader(lifetime: number): Promise<void> {
     for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
-      const r = this.s.history.find((v) => v.id === id);
-      if (!r || !this.s.unchecked.includes(id)) continue;
+      if (!this.s.unchecked.includes(id)) continue;
+      const r = this.s.history.find((v) => v.id === id)!;
       let next: MoveRecord | null;
       try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
       // A stopped controller's readers end here; stop() has already reset the count.
@@ -624,12 +625,7 @@ export class MoveController {
       const { sourceBlock: _, ...proven } = next;
       return proven;
     }
-    if (finalMove(stored)) {
-      // A one-shot explorer repair may add only the authenticated source position.
-      // Finished state, amounts and all other receipt facts remain immutable.
-      if (!stored.finalSource && next.finalSource?.hash === stored.hash) return { ...stored, finalSource: next.finalSource };
-      return stored;
-    }
+    if (finalMove(stored)) return stored;
     // "Never sent" is no proof against a known delivery reference (review S2 L1, DECISIONS 211).
     if (next.state === 'failed') return next.ended === 'notSent' && stored.commitment ? stored : next;
     return STAGE[next.state] >= STAGE[stored.state] ? next : stored;
@@ -637,15 +633,6 @@ export class MoveController {
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
   private async read(r: MoveRecord): Promise<MoveRecord> {
     const next = { ...r };
-    // Older finished outbound rows may have a transaction reference but no final block.
-    // Recover only that position; a missing/ambiguous lookup leaves state and amounts untouched.
-    if (r.form.direction === 'out' && finalMove(r) && r.hash && !r.finalSource && !r.ended && !pinMismatch(r, this.d.net) && this.d.session.bridge) {
-      const result = await this.d.session.bridge.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
-      if ((result.state === 'sent' || result.state === 'failed') && result.block !== undefined) {
-        next.finalSource = { hash: r.hash, block: result.block };
-      }
-      return next;
-    }
     if (r.state === 'source') {
       if (r.form.direction === 'in') {
         if (r.approval) {
@@ -1220,12 +1207,10 @@ export class MoveController {
   async poll(id?: string): Promise<MoveCheckResult> {
     if (this.stopped) return 'unavailable';
     // A finished move is not read again: nothing a read answers can change it (audit UI-13).
-    // The startup poll has no id, so apply the same guard to the active record as to a manual check.
     // An unreadable one is read when asked: a later read may prove its result (review S2 M3).
-    const target = id ? this.s.history.find((v) => v.id === id) : this.s.record;
-    if (target && finalMove(target) && target.state !== 'unreadable') return 'complete';
+    if (id && this.s.history.some((v) => v.id === id && finalMove(v) && v.state !== 'unreadable')) return 'complete';
     // Nor is one naming an unpinned token contract (review S1 L2).
-    if (target && pinMismatch(target, this.d.net)) return 'unavailable';
+    if (id && this.s.history.some((v) => v.id === id && pinMismatch(v, this.d.net))) return 'unavailable';
     if (this.polling) return 'busy';
     if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.polling = true;

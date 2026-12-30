@@ -40,6 +40,27 @@ export function MoveHistory({ svc, c, records, kept, onChecked, more }: {
   /** Rows still hidden below the fifty shown, and how to show the next page (UI-18). */
   more?: { hidden: number; onMore(): void };
 }) {
+  // Queue only visible rows. The first microtask lets the parent start services
+  // before a cold Activity load. Keep one read in flight across list updates.
+  const attempts = useRef(new WeakMap<MoveController, Set<string>>());
+  const tail = useRef(Promise.resolve());
+  useEffect(() => {
+    if (!c || !svc.net.explorer.extrinsicUrl?.includes('{block}')) return;
+    const seen = attempts.current.get(c) ?? new Set<string>();
+    attempts.current.set(c, seen);
+    let active = true;
+    tail.current = tail.current.then(async () => {
+      for (const r of records) {
+        if (!active) return;
+        const key = r.id + ':' + r.hash;
+        if (seen.has(key) || r.form.direction !== 'out' || !finalMove(r) || r.state === 'unreadable'
+          || !r.hash || r.finalSource || r.ended || pinMismatch(r, svc.net)) continue;
+        seen.add(key);
+        await c.repairFinished(r.id);
+      }
+    });
+    return () => { active = false; };
+  }, [c, records, svc.net]);
   // Read once here, not by every row: a controller notification that changes no row re-renders none.
   const readUnchecked = c ? () => c.getSnapshot().unchecked : noSnapshot;
   const unread = useSyncExternalStore(c ? c.subscribe : noSub, readUnchecked, readUnchecked);
@@ -118,23 +139,7 @@ function WalletImport({ c, asset, chain }: { c: MoveController | null; asset: Mo
  */
 export function MoveProgress({ svc, c, record, inHistory = false, keptNote = false, unchecked: uncheckedRow, onChecked }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean; keptNote?: boolean; unchecked?: boolean; onChecked?: (id: string) => void }) {
   const live = !record;
-  const s = useSyncExternalStore(c && live ? c.subscribe : noSub, c && live ? c.getSnapshot : noSnapshot, c && live ? c.getSnapshot : noSnapshot);
-  const initial = record ?? s?.record;
-  const [repaired, setRepaired] = useState<MoveRecord | null>(null);
-  useEffect(() => {
-    setRepaired(null);
-    if (!inHistory || !c || !record || typeof c.repairFinished !== 'function') return;
-    if (record.form.direction !== 'out' || !finalMove(record) || record.state === 'unreadable'
-      || !record.hash || record.finalSource || record.ended || pinMismatch(record, svc.net)) return;
-    let active = true;
-    void c.repairFinished(record.id).then(() => {
-      if (!active) return;
-      const next = c.getSnapshot().history.find((v) => v.id === record.id);
-      if (next) setRepaired(next);
-    });
-    return () => { active = false; };
-  }, [c, inHistory, record, svc.net]);
-  const r = repaired ?? initial;
+  const s = useSyncExternalStore(c && live ? c.subscribe : noSub, c && live ? c.getSnapshot : noSnapshot, c && live ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
   const heading = useRef<HTMLHeadingElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   const saving = useRef<{ hash: string | null } | null>(null);
