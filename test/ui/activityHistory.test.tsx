@@ -160,8 +160,11 @@ test('without a wallet, Activity leads with connection and keeps Import secondar
   const connect = card.querySelector('.empty-action')! as HTMLElement;
   const toolbar = card.querySelector('.backup')! as HTMLElement;
   expect(connect.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const connectButton = within(connect).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot-js' }) });
+  const connectButton = within(connect).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
   const importButton = within(toolbar).getByLabelText(t('activity.import'));
   expect((connectButton as HTMLElement).classList.contains('btn-cta')).toBe(true);
-  expect((importButton as HTMLElement).classList.contains('btn-ghost')).toBe(true);
+  expect(importButton.closest('label')?.classList.contains('btn-ghost')).toBe(true);
+  fireEvent.change(importButton, { target: { files: [new File(['x'.repeat(2_000_001)], 'big.json')] } });
+  const message = await screen.findByText(t('activity.import.tooLarge', { size: '2 MB' }));
+  expect(toolbar.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
