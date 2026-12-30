@@ -143,3 +143,12 @@ test('blue text is kept for links and green text stays off links', () => {
   expect(blue).toEqual([]);
   expect(greenOnLink).toEqual([]);
 });
+
+
+test('trade workspace card titles keep the shared card-title size', () => {
+  const rules: string[] = [];
+  postcss.parse(css).walkRules(rule => {
+    if (rule.selector.includes('.trade-workspace .card-title')) rules.push(rule.selector);
+  });
+  expect(rules).toEqual([]);
+});
