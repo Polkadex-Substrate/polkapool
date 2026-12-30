@@ -473,7 +473,7 @@ test('Move token pickers update the hidden form controls for both sides', async 
   const from = screen.getByRole('combobox', { name: 'From Sepolia' }) as HTMLSelectElement;
   expect(from.value).toBe('USDT');
 
-  const toPicker = screen.getByRole('button', { name: /PDEX Polkadex testnet, To Polkadex testnet/ });
+  const toPicker = screen.getByRole('button', { name: /tUSDT Polkadex testnet, To Polkadex testnet/ });
   await user.click(toPicker);
   await user.click(screen.getByRole('option', { name: /tUSDT Polkadex testnet/ }));
   const to = screen.getByRole('combobox', { name: 'To Polkadex testnet' }) as HTMLSelectElement;
