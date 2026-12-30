@@ -848,6 +848,8 @@ pre.call {
 .empty p { max-width: 44ch; }
 .empty .btn { margin-top: 8px; }
 .empty-action { margin-top: 8px; width: 100%; max-width: 340px; text-align: left; }
+.activity-connect-action .option.btn-cta { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.activity-connect-action .option.btn-cta:hover:not(:disabled) { background: var(--accent-hover); }
 .page-card.empty { max-width: 460px; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
