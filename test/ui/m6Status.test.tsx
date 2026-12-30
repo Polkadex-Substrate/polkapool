@@ -158,6 +158,11 @@ const snapshots = (swapCode: string | null, addCode: string | null, removeCode: 
   vi.spyOn(m.pool, 'getSnapshot').mockReturnValue({ ...p, add: { ...p.add, issues: issues(addCode) }, remove: { ...p.remove, issues: issues(removeCode) }, ...more } as never);
 };
 const gate = () => document.querySelector('[data-status-gate]')!.textContent;
+test('a halt keeps swaps and deposits off while the next status read is pending', async () => {
+  await live({}, (m) => { m.svc.status = statusFake(verified({ mode: 'halt' }), () => false, false); });
+  expect(gate()).toBe('New swaps are off.');
+  expect(row('poolAdd').textContent).toContain('You cannot add to the pool right now.');
+});
 test('between two reads of a status file the rows say checking, never on; a file that closes them still says off', async () => {
   await live({}, (m) => { m.svc.status = statusFake(verified(), () => false, false); });
   expect(gate()).toBe('We are checking.'); expect(row('poolAdd').textContent).toContain('We are checking.');

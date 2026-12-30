@@ -19,7 +19,9 @@ test('an open status page stays open a day later and keeps focus: a status file 
   await page.clock.install({ time: new Date(time.getTime() - 3_600_000) });
   await page.clock.pauseAt(time);
   await open(page, '/status', COPY['nav.status']);
+  await expect(page.locator('[data-row="pool"]')).toContainText('It holds');
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
+  const reads = statusHost.requests;
   const help = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.help'], exact: true });
   await help.focus();
   // Move the calendar day without firing the chain's long-lived timers; this test is about status-file age.
@@ -28,6 +30,7 @@ test('an open status page stays open a day later and keeps focus: a status file 
   await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.none']);
   // Advance only the status refresh window in the project-local clock.
   await page.clock.runFor(60_000);
+  await expect.poll(() => statusHost.requests).toBeGreaterThan(reads);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(help).toBeFocused();
   await expect(page).toHaveURL(/#\/status$/);
