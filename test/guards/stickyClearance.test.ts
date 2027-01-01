@@ -2,8 +2,8 @@
 // gutter: at the right edge's middle from 860 px down, and at the bottom right
 // from 520 px down. Page-wide right padding narrowed the Swap card below the
 // widths its 320 px layouts need (amount and token on one row), so only the
-// rows that reach the gutter reserve the tab: the footer and the Swap mode
-// buttons. Activity's title row wraps so Export and Import never run past the
+// rows that reach the gutter reserve the tab: the footer, the Swap mode
+// buttons and the Buy PDEX and Sell PDEX choices. Activity's title row wraps so Export and Import never run past the
 // card into the tab at doubled text. The rules share one root token with the
 // tab, so a change to the tab's width moves the room too. (#331 is in #334.)
 import { readFileSync } from 'node:fs';
@@ -44,6 +44,9 @@ test('the footer and the Swap mode buttons reserve the tab width plus a focus ri
     .toEqual([['calc(var(--feedback-tab-width) + 4px)', '(max-width: 860px)']]);
   // The mode buttons sit in the main content, already 16 px in: 16 px + (tab - 12 px) = tab + 4 px.
   expect(decls('.move-tabs', 'padding-right').map(d => [d.value, d.media]))
+    .toEqual([['calc(var(--feedback-tab-width) - 12px)', '(max-width: 860px)']]);
+  // The Buy PDEX and Sell PDEX choices reach the gutter too (#536).
+  expect(decls('.guided-routes', 'padding-right').map(d => [d.value, d.media]))
     .toEqual([['calc(var(--feedback-tab-width) - 12px)', '(max-width: 860px)']]);
 });
 

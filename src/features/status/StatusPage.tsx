@@ -199,7 +199,9 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
           <dt>{t('status.row.release')}</dt>
           <dd data-release={rv.kind}>
             {(rv.kind === 'match' || rv.kind === 'mismatch') && <p className="mono release-digest">{rv.filesDigest}</p>}
-            <p>{rv.kind === 'mismatch' ? t('status.release.mismatch', { commit: rv.servedCommit }) : t(`status.release.${rv.kind}`)}</p>
+            <p>{rv.kind === 'mismatch' ? t('status.release.mismatch', { commit: rv.servedCommit }) : t(`status.release.${rv.kind}`)}
+              {/* Asked only where there is something to compare with; the row below links to it (#535). */}
+              {rv.kind === 'match' && net.release.notesUrl && <> {t('status.release.compare')}</>}</p>
           </dd>
         </div>
         {net.release.notesUrl && <div className="status-row" data-row="notes">
