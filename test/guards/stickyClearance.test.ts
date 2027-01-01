@@ -45,6 +45,9 @@ test('the footer and the Swap mode buttons reserve the tab width plus a focus ri
   // The mode buttons sit in the main content, already 16 px in: 16 px + (tab - 12 px) = tab + 4 px.
   expect(decls('.move-tabs', 'padding-right').map(d => [d.value, d.media]))
     .toEqual([['calc(var(--feedback-tab-width) - 12px)', '(max-width: 860px)']]);
+  // The Buy PDEX and Sell PDEX choices reach the gutter too (#536).
+  expect(decls('.guided-routes', 'padding-right').map(d => [d.value, d.media]))
+    .toEqual([['calc(var(--feedback-tab-width) - 12px)', '(max-width: 860px)']]);
 });
 
 test('the footer padding comes after its other padding, so it wins (#346)', () => {

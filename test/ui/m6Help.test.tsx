@@ -55,6 +55,25 @@ test('another build, or no manifest, is said plainly', async () => {
   cleanup(); await show(null);
   expect(panel().textContent).toContain(t('status.release.missing')); expect(within(panel()).queryByText(D)).toBeNull();
 });
+// #535: nobody is asked for a check they cannot do.
+const NOTES = { ...TESTNET, release: { notesUrl: 'https://example.org/notes', publishUrl: null } };
+test('without release notes the panel asks to check the address only, and keeps the fingerprint', async () => {
+  await show({ commit: 'abc1234', network: TESTNET.id, filesDigest: D });
+  expect(panel().textContent).toContain('Check this address before you approve.');
+  expect(panel().textContent).not.toMatch(/release notes|compare|match the fingerprint/i);
+  expect(within(panel()).getByText(D)).toBeTruthy(); expect(panel().textContent).toContain('Matches the running app.');
+});
+test('with release notes the panel still asks to check the address, and links the notes to compare with', async () => {
+  await show({ commit: 'abc1234', network: TESTNET.id, filesDigest: D }, NOTES);
+  expect(panel().textContent).toContain('Check this address before you approve.');
+  expect(panel().textContent).toContain('Compare it with the published release notes.');
+  const link = within(panel()).getByRole('link', { name: t('status.notes.link') });
+  expect(link.getAttribute('href')).toBe('https://example.org/notes'); expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+});
+test.each([['another build', { commit: 'fff9999', network: TESTNET.id, filesDigest: D }], ['no manifest', null]] as const)('%s: there is nothing to compare, so it is not asked', async (_name, loaded) => {
+  await show(loaded, NOTES);
+  expect(panel().textContent).not.toContain('Compare it');
+});
 test('the published-releases location is a link only when config has one', async () => {
   await show(null, { ...TESTNET, release: { notesUrl: null, publishUrl: 'https://example.org/releases' } });
   const link = within(panel()).getByRole('link', { name: 'https://example.org/releases' });

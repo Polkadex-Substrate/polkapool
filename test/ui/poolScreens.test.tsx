@@ -150,6 +150,8 @@ describe('Pool screen', () => {
     expect(main.getByText(COPY['pool.position.connect']).closest('.pool-overview')).toBeTruthy();
     expect(main.getByText(COPY['quote.singleSource.main']).closest('.pool-overview')).toBeTruthy();
     expect(main.getByText(COPY['pool.risk.title']).closest('details')).toBeTruthy();
+    // The label ends before the sentence starts (#536).
+    expect(main.getByText(COPY['pool.risk.title']).closest('p')!.textContent).toMatch(/^Pool risk\. You add both tokens/);
     expect(main.getByRole('link', { name: 'Learn more' }).getAttribute('href')).toBe('/help?topic=pool-shares');
     expect(main.getByText(COPY['pool.totalShares']).closest('details')!.open).toBe(false);
     expect(document.querySelector('.pool-overview')!.lastElementChild).toBe(main.getByText(COPY['pool.totalShares']).closest('details'));
