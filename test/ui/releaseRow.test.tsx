@@ -36,6 +36,14 @@ test('the comparison with release notes is asked for only when config has them',
   expect(screen.getByRole('link', { name: t('status.notes.link') }).getAttribute('href')).toBe('https://example.org/notes');
 });
 
+test.each([['another build', { commit: 'fff9999', network: TESTNET.id, filesDigest: D }], ['no manifest', null]] as const)('%s: with release notes in config there is still nothing to compare, so it is not asked', async (_name, info) => {
+  let resolve!: (v: ReleaseInfo | null) => void;
+  render(<StatusPage net={{ ...TESTNET, release: { notesUrl: 'https://example.org/notes', publishUrl: null } }} build={build} loadRelease={() => new Promise<ReleaseInfo | null>((r) => { resolve = r; })} />);
+  expect(document.body.textContent).not.toContain('Compare it');
+  await act(async () => { resolve(info); await Promise.resolve(); });
+  expect(document.body.textContent).not.toContain('Compare it');
+});
+
 test('a manifest for another build says so and asks for a reload', async () => {
   await show({ commit: 'fff9999', network: TESTNET.id, filesDigest: D });
   expect(screen.getByText(t('status.release.mismatch', { commit: 'fff9999' }))).toBeTruthy();
