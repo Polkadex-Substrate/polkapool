@@ -1,6 +1,6 @@
 {
   "name": "polkapool",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "private": true,
   "description": "Static web app to swap PDEX and USDT on the Polkadex chain pool. Testnet only for now.",
   "license": "Apache-2.0",
@@ -83,6 +83,6 @@
     "rxjs": "7.8.2",
     "vite": "6.4.6",
     "vitest": "5.1.0",
-    "ws": "8.23.1"
+    "ws": "8.23.4"
   }
 }
