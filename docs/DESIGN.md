@@ -35,6 +35,10 @@ Connected in the header, keeps plain text beside a coloured dot.
 
 ## Applying the tokens
 
+On phones the Feedback tab sits over the page gutter and may touch the empty
+edge of a card. It never covers a control, text or a warning: a card insets its
+content 32 px, and a row outside a card keeps the tab width clear (#346, #536).
+
 Use [the root tokens](../src/ui/styles.css) directly. The focus ring uses
 `--focus` #E6007A with a `--glow` of `rgba(230, 0, 122, 0.2)`. The primary
 label uses `--on-accent` #FFFFFF. Hover keeps the flat fill and adds an

@@ -145,6 +145,9 @@ for (const [width, scale] of routeSizes) {
       }, header);
       await expectUncovered(field);
       expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      // The Feedback tab never covers a choice (#536).
+      const [choice, tab] = [(await field.boundingBox())!, (await page.locator('.feedback-tab').boundingBox())!];
+      expect(choice.x + choice.width).toBeLessThanOrEqual(tab.x);
       await info.attach(`guided-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);

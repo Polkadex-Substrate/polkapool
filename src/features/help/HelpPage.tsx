@@ -149,7 +149,7 @@ function FeedbackLink() {
  */
 function RealAppPanel({ net, build, loadRelease }: { net: Readonly<PolkadexNetworkConfig>; build: BuildInfo; loadRelease: ReleaseLoader | undefined }) {
   const rv = useReleaseView(build, loadRelease);
-  const where = net.release.publishUrl;
+  const where = net.release.publishUrl, notes = net.release.notesUrl;
   return (
     <section className="real-app" data-panel="real-app" aria-labelledby="real-app-title">
       <h2 id="real-app-title" className="section-title">{t('help.real.title')}</h2>
@@ -160,7 +160,9 @@ function RealAppPanel({ net, build, loadRelease }: { net: Readonly<PolkadexNetwo
           <dt>{t('status.row.release')}</dt>
           <dd data-release={rv.kind}>
             {(rv.kind === 'match' || rv.kind === 'mismatch') && <span className="mono release-digest">{rv.filesDigest}</span>}
-            <span className="dd-note">{rv.kind === 'mismatch' ? t('status.release.mismatch', { commit: rv.servedCommit }) : t(`status.release.${rv.kind}`)}</span>
+            <span className="dd-note">{rv.kind === 'mismatch' ? t('status.release.mismatch', { commit: rv.servedCommit }) : t(`status.release.${rv.kind}`)}
+              {/* Asked only where there is something to compare with (#535). */}
+              {rv.kind === 'match' && notes && <> {t('status.release.compare')} <a href={notes} target="_blank" rel="noopener noreferrer">{t('status.notes.link')}</a></>}</span>
           </dd>
         </div>
         <div>
