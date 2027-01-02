@@ -13,7 +13,7 @@ test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../'
 for (const [card, title, failure] of [
   ['swap', 'nav.swap', 'wallet'],
   ['pool', 'nav.pool', 'wallet'],
-  ['other', 'move.across', 'wallet'],
+  ['other', 'move.title', 'wallet'],
   ['swap', 'nav.swap', 'session'],
   ['pool', 'nav.pool', 'session'],
 ] as const) for (const scale of [1, 2]) {
@@ -24,7 +24,7 @@ for (const [card, title, failure] of [
     await page.goto(card === 'pool' ? '/pool' : '/');
     if (card === 'other') {
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-      await page.getByRole('button', { name: COPY[title], exact: true }).press('Enter');
+      await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
     }
 
     const heading = page.getByRole('heading', { name: COPY[title], level: 1, exact: true });

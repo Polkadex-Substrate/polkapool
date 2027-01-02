@@ -202,6 +202,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
 for (const [width, scale] of routeSizes) {
   test(`the arrow switches networks by keyboard at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' }); // measure the arrow at rest, wherever the pointer is
     if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();

@@ -9,6 +9,8 @@ import { directionButton, movePanels, pickDirection } from './support/direction.
 for (const width of [320, 390, 1280]) for (const state of ['incoming', 'outgoing'] as const) {
   test(`Move card, ${state}, ${width}px`, async ({ page, watch }, info) => {
     await page.setViewportSize({ width, height: 800 });
+    // The pointer rests on the arrow after a press. Measure it at rest, not while it turns.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
