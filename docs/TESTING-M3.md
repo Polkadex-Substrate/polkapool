@@ -205,8 +205,8 @@ Open http://localhost:5173/#/pool in the browser with the extension.
        `1.5` and check "Use a whole number of pool shares. Type digits only."
        With too few shares, check the minimum needed for both tokens.
 12. Optional, with an account that holds pool shares but less than 1 PDEX
-    plus the network fee: pick 25%. [ ] "Add at least N PDEX to pay the
-    network fee" and the grey "Not enough PDEX" button stay while you wait
+    plus the network fee: pick 25%. [ ] "Your wallet needs N PDEX more
+    to pay the network fee" and the grey "Not enough PDEX" button stay while you wait
     30 seconds for new blocks. The button never turns into "Review what you
     withdraw" (#330).
 

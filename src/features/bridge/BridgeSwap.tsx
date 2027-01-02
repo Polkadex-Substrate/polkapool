@@ -695,7 +695,7 @@ function MoveReviewSheet({ c, review: r, svc, close }: { c: MoveController; revi
       <div><dt>{t('move.detailsHost')}</dt><dd><AddressLine address={svc.net.bridge!.host} explorer={explorer} /></dd></div>
       <div><dt>{t('move.sourceWallet')}</dt><dd><AddressLine address={r.sender} explorer={explorer} /></dd></div>
     </dl><code className="move-address">{r.callHex}</code></details>
-    {s.error && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { chain, network: svc.net.label, ...s.errorVars }, 'move.unavailable')}</p>}
+    {s.error && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { chain, network: svc.net.label, feeToken: svc.net.bridge!.nativeCurrency.symbol, ...s.errorVars }, 'move.unavailable')}</p>}
     <div className="sheet-actions">
       <button type="button" className="btn btn-ghost" onClick={close}>{t('swap.cancel')}</button>
       <button type="button" className="btn btn-cta" disabled={s.busy || (r.pasted && !s.recipientConfirmed)} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : action)}</button>

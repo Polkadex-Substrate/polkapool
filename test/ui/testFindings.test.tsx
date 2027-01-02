@@ -82,5 +82,5 @@ test('a date names its month and its time zone', () => {
   const text = dateTimeText(Date.UTC(2027, 0, 2, 12, 5));
   expect(text).toMatch(/Jan/);
   expect(text).toMatch(/2027/);
-  expect(text).toMatch(/(UTC|GMT|[A-Z]{2,5})([+-]\d+)?$/);
+  expect(text).toMatch(/(UTC|GMT|[A-Z]{2,5})([+-]\d+(:\d+)?)?$/);
 });

@@ -764,7 +764,7 @@ export const COPY = Object.freeze({
   'wallet.error.other': 'The wallet connection did not work. Try again.',
   'wallet.connectWith': 'Connect {name}',
   'wallet.connecting': 'Waiting for your wallet.',
-  'wallet.connectingHelp': 'Open your wallet and unlock it. Look for a request from this site. If you see none, load this page again.',
+  'wallet.connectingHelp': 'Open your wallet and look for a request from this site. If you see none, load this page again.',
   'country.listed': 'New swaps, pool deposits and moves are not offered in your country. You can still withdraw from the pool and track your moves.',
   'country.unknown': 'We could not check your country, so new swaps, pool deposits and moves are off for now. You can still withdraw from the pool and track your moves.',
   'trial.banner': 'Limited test on mainnet. Only approved wallets can swap or add to the pool, up to {cap} a swap.',
