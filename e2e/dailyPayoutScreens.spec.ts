@@ -55,7 +55,7 @@ test('daily payout design, simulated review and three refusals', async ({ page, 
           await page.setViewportSize({ width, height: 900 });
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           const note = page.getByText(message, { exact: true });
-          await note.scrollIntoViewIfNeeded();
+          await note.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
           await expect(note).toBeInViewport({ ratio: 1 });
           if (state !== 'review') {
             await expectUncovered(note);

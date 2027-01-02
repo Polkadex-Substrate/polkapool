@@ -25,7 +25,7 @@ import { focusFirst, lostFocus } from '../../ui/focusFallback.ts';
 import { useFocusMoveAfterReview } from '../../ui/focusHooks.ts';
 import { routeLegs, routeMoveOf, swapNeverHappened, swapLegOf, type RouteKind } from './route.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
-import { ChevronIcon, CloseIcon } from '../../ui/icons.tsx';
+import { ChevronIcon, CloseIcon, FlipIcon } from '../../ui/icons.tsx';
 import { MoveTokenPicker } from '../../ui/TokenPanel.tsx';
 
 export interface BridgeProps { svc: AppServicesValue | null; localSwap: (routeAllows: () => boolean) => ReactNode; onLocal: () => void; route?: RouteKind | null }
@@ -235,7 +235,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   };
   const whyIn = !inOpen && closedReason('moveIn');
   const whyOut = !outOpen && closedReason('moveOut');
-  const directionId = useId(), closedId = useId(), linkedId = useId(), swapId = useId();
+  const busyId = useId(), closedId = useId(), linkedId = useId(), swapId = useId();
   const directionOpen = incoming ? inOpen : outOpen;
   const blocked = !route && (!directionOpen || (mixed && !swapOpen));
   const tokenHint = !directionOpen ? closedId : blocked ? swapId : linkedId;
@@ -244,6 +244,20 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     c.setForm({ direction: next, asset: token, text: '' }, first);
   };
   const pending = c.pending();
+  const locked = pending || s.busy || checking;
+  // The arrow between the panels is the one way to switch direction (#540). What it changed is said until the next edit.
+  const flipTo = incoming ? 'out' : 'in', flipOpen = canTransfer(flipTo);
+  const directionName = (way: typeof direction) => t(way === 'in' ? 'move.in' : 'move.out', names);
+  const [switched, setSwitched] = useState<{ form: typeof s.form; text: string } | null>(null);
+  const flip = () => {
+    if (locked || !flipOpen) return;
+    choose(flipTo, asset, false);
+    const { form } = c.getSnapshot();
+    if (form.direction !== flipTo) return;
+    setPicking(false);
+    setSwitched({ form, text: [t('move.switched', { direction: directionName(flipTo) }),
+      s.form.text.trim() && t('move.amountCleared'), mixed && t('move.swapFirstOff')].filter(Boolean).join(' ') });
+  };
   const routeMove = route && route === s.workspace.route ? routeMoveOf(route, s.record, pending, s.routeSince) : null;
   // A previous arrival can still be resumed in Other Networks. Only show it in Buy if the tracker counts it.
   const r = route === 'buy' && s.record?.form.direction === 'in' && s.record.state === 'delivered' && routeMove === null
@@ -422,9 +436,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
     {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
   </>;
-  const inlineWallets = !route && !pending && !checking;
   const compact = !route && stage === 'move' && !pending && !s.review;
-  const linked = <p id={linkedId} className="move-wide note">{t('move.linked')}</p>;
+  const linked = <p id={linkedId} className="move-wide note">{t('move.linkedWay')}</p>;
   const chainPrompt = s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>;
   const polkadexWallet = <div className="move-wallet-choice">
     {s.account && <span className="move-wallet-state">{t('move.polkadexLinked')}</span>}
@@ -491,42 +504,46 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           if (reviewable) reviewOpener.current = e.currentTarget.querySelector<HTMLElement>(':focus');
           void (reviewable ? c.review() : startOut());
         }}>
-        <fieldset disabled={pending || s.busy || checking} className="move-fields">
-          {!route && <>
-            <div className="move-wide move-direction">
-              <label htmlFor={directionId}>{t('move.direction')}</label>
-              <div>
-                <select id={directionId} value={direction} aria-describedby={inOpen && outOpen ? undefined : closedId}
-                  onChange={(e) => choose(e.target.value as typeof direction, asset, false)}>
-                  <option value="in" disabled={!inOpen}>{t('move.in', names)}</option>
-                  <option value="out" disabled={!outOpen}>{t('move.out', names)}</option>
-                </select>
-                <span className="input move-direction-value" aria-hidden="true">
-                  {t(incoming ? 'move.in' : 'move.out', names)}<ChevronIcon className="chev" />
-                </span>
-              </div>
-            </div>
-            {(whyIn || whyOut) && <p className="move-wide note" id={closedId}>
-              {whyIn === whyOut ? <>{t('move.bothClosed')} {whyIn}</> : [
-                whyIn && t('move.closed', { direction: t('move.in', names) }) + ' ' + whyIn,
-                whyOut && t('move.closed', { direction: t('move.out', names) }) + ' ' + whyOut,
-              ].filter(Boolean).join(' ')}{' '}
-              <Link className="link" to="/help?topic=move-closed">{t('move.helpLink')}</Link>
-            </p>}
-            {inlineWallets && <div className="move-wide move-wallets">
-              {incoming ? ethereumWallet : polkadexWallet}
-              {incoming ? polkadexWallet : ethereumWallet}
-            </div>}
+        {!route && <>
+          {(whyIn || whyOut) && <p className="note" id={closedId}>
+            {whyIn === whyOut ? <>{t('move.bothClosed')} {whyIn}</> : [
+              whyIn && t('move.closed', { direction: directionName('in') }) + ' ' + whyIn,
+              whyOut && t('move.closed', { direction: directionName('out') }) + ' ' + whyOut,
+            ].filter(Boolean).join(' ')}{' '}
+            <Link className="link" to="/help?topic=move-closed">{t('move.helpLink')}</Link>
+          </p>}
+          {/* From always comes first. The arrow changes what each panel holds, never its place.
+              The wallet buttons stay outside the locked fields, so a wallet can still be changed while a move is on its way. */}
+          <div className="panels move-panels" data-direction={direction}>
             <div className="token-panel">
-              <MoveTokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} describedBy={tokenHint} disabled={blocked}
+              <fieldset disabled={locked} className="move-entry">
+                <MoveTokenPicker asset={spend} net={svc.net} network={incoming ? chain : names.network} side="from" describedBy={tokenHint} disabled={blocked}
                   onChange={(from) => choose(direction, mixed ? opposite(from) : from, mixed)} />
-              {amount}
+                {amount}
+              </fieldset>
+              <div className="move-wallets">{incoming ? ethereumWallet : polkadexWallet}</div>
+            </div>
+            <div className="flip-wrap">
+              <button type="button" className="flip" aria-label={t('move.switch', { direction: directionName(flipTo) })}
+                aria-disabled={locked || !flipOpen || undefined}
+                aria-describedby={[inOpen && outOpen ? linkedId : closedId, locked && busyId].filter(Boolean).join(' ')} onClick={flip}>
+                <FlipIcon />
+              </button>
             </div>
             <div className="token-panel">
-              <MoveTokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} describedBy={tokenHint} disabled={blocked}
+              <fieldset disabled={locked} className="move-entry">
+                <MoveTokenPicker asset={asset} net={svc.net} network={incoming ? names.network : chain} side="to" describedBy={tokenHint} disabled={blocked}
                   onChange={(next) => choose(direction, next, mixed)} />
-              <label>{t(estimate ? 'move.estimateMinimum' : 'move.receiveAmount')}<output className="muted">{estimate?.minimum ?? t('value.unknown')}</output></label>
+                <label>{t(estimate ? 'move.estimateMinimum' : 'move.receiveAmount')}<output className="muted">{estimate?.minimum ?? t('value.unknown')}</output></label>
+              </fieldset>
+              <div className="move-wallets">{incoming ? polkadexWallet : ethereumWallet}</div>
             </div>
+          </div>
+          {locked && <span className="sr-only" id={busyId}>{t('move.switchBusy')}</span>}
+          <p className="small move-switched" role="status">{switched?.form === s.form ? switched.text : ''}</p>
+        </>}
+        <fieldset disabled={locked} className="move-fields">
+          {!route && <>
             {!compact && linked}
             {!compact && swapOption}
             {!incoming && !swapOpen && <p id={swapId} className="move-wide note">{t('route.blocked.route')}</p>}
@@ -545,7 +562,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             {chainPrompt}
           </MoveCosts>}
         </fieldset>
-        {!inlineWallets && <div className="move-wallets">{polkadexWallet}{ethereumWallet}</div>}
+        {route && <div className="move-wallets">{polkadexWallet}{ethereumWallet}</div>}
         {!compact && chainPrompt}
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}

@@ -5,6 +5,7 @@ import { enlarge } from './support/enlarge.ts';
 import { connection, open } from './support/fixtures.ts';
 import { expect, test } from './support/flowFixtures.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
+import { pickDirection } from './support/direction.ts';
 
 test.use({ blockTimeMs: 0 });
 
@@ -27,7 +28,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       ['in', 'PDEX', '0.0000000000001', 'move.precision'],
       ['out', 'USDT', '1.0000001', 'move.amountInvalid'],
     ] as const) {
-      await form.getByLabel(COPY['move.direction'], { exact: true }).selectOption(direction);
+      await pickDirection(form, direction);
       await form.getByRole('combobox', { name: /^From / }).selectOption(token);
       await amount.fill(value);
       await expect(alert).toHaveCount(0);

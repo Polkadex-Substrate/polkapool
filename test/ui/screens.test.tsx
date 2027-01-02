@@ -604,13 +604,16 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
   test('the network indicator accessible name contains its visible text and keeps the spoken detail (WCAG 2.5.3, axe label-content-name-mismatch)', async () => {
     const m = mount();
     await settle();
+    const user = userEvent.setup();
     const header = within(screen.getByRole('banner'));
     const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
-    for (const [state, word] of [['connected', 'Connected'], ['offline', 'Offline'], ['wrong-network', 'Wrong network']] as const) {
+    // With the notice on the page the label is left out; once it is closed the label is there (#541).
+    for (const notice of [true, false]) for (const [state, word] of [['connected', 'Connected'], ['offline', 'Offline'], ['wrong-network', 'Wrong network']] as const) {
+      if (!notice && state === 'connected') await user.click(screen.getByRole('button', { name: COPY['shell.dismissNotice'] }));
       await act(async () => { m.f.setState(state); await flush(); });
       const link = header.getByRole('link', { name: /View connection details/ });
       const visible = squash(link.textContent ?? '');
-      expect(visible).toBe(squash(`${t('network.testnet.badge')} ${word}`));
+      expect(visible).toBe(squash(notice ? word : `${t('network.testnet.badge')} ${word}`));
       const name = squash(link.getAttribute('aria-label') ?? '');
       expect(name.startsWith(visible)).toBe(true);
       expect(name).toContain(squash(TESTNET.label));
@@ -618,14 +621,20 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     }
   });
 
-  test('the testnet notice can be dismissed; the network indicator stays', async () => {
+  test('one test network sign is on the page at a time: the notice, then the label beside the state', async () => {
     const user = userEvent.setup();
     mount();
     await settle();
     expect(screen.getByText(COPY['network.testnet.banner'])).toBeTruthy();
+    const header = within(screen.getByRole('banner'));
+    expect(header.queryByText(COPY['network.testnet.badge'])).toBeNull();
+    const state = header.getByRole('status').textContent;
     await user.click(screen.getByRole('button', { name: COPY['shell.dismissNotice'] }));
     expect(screen.queryByText(COPY['network.testnet.banner'])).toBeNull();
-    expect(within(screen.getByRole('banner')).getByText(COPY['network.testnet.badge'])).toBeTruthy();
+    expect(header.getByText(COPY['network.testnet.badge'])).toBeTruthy();
+    expect(header.getByRole('status').textContent).toBe(state);
+    // The close button is gone, so focus goes to the sign that replaced it.
+    expect(document.activeElement).toBe(header.getByRole('link', { name: /^Test network .*View connection details/ }));
   });
 });
 

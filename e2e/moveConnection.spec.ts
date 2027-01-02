@@ -35,7 +35,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [390, 1], [390, 2], [320, 1]
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
-    const buttons = page.locator('.move-card .move-wallets');
+    const buttons = page.locator('.move-panels');
     const button = (name: string) => buttons.getByRole('button', { name, exact: true });
     const reconnect = (state: string) => buttons.locator('.move-wallet-choice').filter({ hasText: state })
       .getByRole('button', { name: COPY['wallet.connectWallet'], exact: true });
@@ -160,7 +160,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       await connect.press('Enter');
       await expect(alert).toHaveText(COPY['move.evmWalletAddress']);
       await expect(connect).toBeEnabled();
-      const walletButtons = page.locator('.move-card .move-wallets');
+      const walletButtons = page.locator('.move-panels');
       await expect(walletButtons.getByRole('button', { name: COPY['wallet.connectWallet'], exact: true })).toHaveCount(0);
       await capture('invalid-account', alert);
       await connect.press('Enter');

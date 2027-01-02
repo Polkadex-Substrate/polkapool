@@ -13,7 +13,9 @@ guided journeys: **Buy PDEX** and **Sell PDEX** (decision 319). Each says what i
 arrives and on which network. Switching starts a fresh amount. A closed choice stays visible and
 says why. An active review, transfer or saved swap keeps its tracker.
 
-In **Other Networks**, pick a direction from **Networks to use**.
+In **Other Networks**, the card is called **Move tokens between networks**. From always comes
+first. The arrow between the two panels switches the direction and clears the amount, and the page
+says so. Each connect button sits in the panel of its own network (decision 321).
 From and To show the same token for a direct transfer. With First swap
 selected, From shows the token spent on Polkadex and To shows the token
 transferred. Changing direction clears that choice. A pause keeps the selected pair

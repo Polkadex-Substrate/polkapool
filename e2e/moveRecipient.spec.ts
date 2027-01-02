@@ -7,6 +7,7 @@ import { enlarge } from './support/enlarge.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { captureWarning, expectUncovered } from './support/screenVisibility.ts';
+import { pickDirection } from './support/direction.ts';
 
 test.use({ blockTimeMs: 0 });
 
@@ -20,7 +21,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet);
     await page.getByRole('button', { name: COPY['move.across'] }).click();
-    await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+    await pickDirection(page, 'out');
     await page.getByRole('combobox', { name: 'To Sepolia' }).selectOption('USDT');
     await page.getByLabel('Amount of tUSDT').fill('2');
     const recipient = '0x' + '12'.repeat(20);
@@ -111,7 +112,7 @@ test.describe('Move warnings', () => {
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
       await connectWallet(page, wallet);
       await page.getByRole('button', { name: COPY['move.across'] }).press('Enter');
-      await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+      await pickDirection(page, 'out');
       await page.getByRole('combobox', { name: 'To Sepolia' }).selectOption('USDT');
       const amount = page.getByLabel('Amount of tUSDT');
       await amount.fill('4');
@@ -219,7 +220,7 @@ test.describe('Incoming Move', () => {
       await connectWallet(page, wallet);
       await page.getByRole('button', { name: COPY['move.across'] }).press('Enter');
       const form = page.locator('.move-card form');
-      await form.getByLabel(COPY['move.direction'], { exact: true }).selectOption('in');
+      await pickDirection(form, 'in');
       await form.getByRole('combobox', { name: /^From / }).selectOption('PDEX');
       await form.getByRole('button', { name: COPY['move.connectEthereum'], exact: true }).press('Enter');
       await expect(form.getByText(COPY['move.ethereumLinked'], { exact: true })).toBeVisible();
@@ -263,7 +264,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       ['out', '0x' + '0'.repeat(40), 'move.evmAddress'],
       ['out', NET.bridge!.host, 'move.evmRecipientContract'],
     ] as const) {
-      await form.getByLabel(COPY['move.direction'], { exact: true }).selectOption(direction);
+      await pickDirection(form, direction);
       await form.getByRole('combobox', { name: /^From / }).selectOption('USDT');
       const amount = form.getByLabel('Amount of tUSDT');
       await amount.fill('2');

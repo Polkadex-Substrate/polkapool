@@ -10,6 +10,9 @@ describe('connectionName', () => {
   test('a mainnet name does not repeat the badge', () => {
     expect(connectionName('Polkadex', 'Connected', 'Polkadex')).toBe('Polkadex Connected. View connection details.');
   });
+  test('with the test network notice on the page the name starts with the state (#541)', () => {
+    expect(connectionName(null, 'Connected', 'Polkadex testnet')).toBe('Connected. Polkadex testnet. View connection details.');
+  });
   test('the visible text is still the start of the name (WCAG 2.5.3)', () => {
     expect(connectionName('Polkadex', 'Offline', 'Polkadex').startsWith('Polkadex Offline')).toBe(true);
   });

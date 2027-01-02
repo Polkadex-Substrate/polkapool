@@ -22,6 +22,7 @@ import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 import { mockSepolia } from './support/mockSepolia.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
+import { directionButton, pickDirection } from './support/direction.ts';
 
 const ENABLED = process.env.SPRINT4_SCREENS === '1';
 const DIR = process.env.SCREENS_DIR ?? '';
@@ -105,7 +106,7 @@ test.describe('other networks', () => {
     node.seedReviewStorage(storage.entries);
     await open(page, '/', COPY['nav.swap']); await connected(page);
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-    await page.getByRole('combobox', { name: COPY['move.direction'], exact: true }).selectOption('out');
+    await pickDirection(page, 'out');
     await page.getByRole('textbox', { name: /^Amount/ }).fill('1');
     const alert = page.locator('.move-card form').getByRole('alert');
     const first = page.getByRole('button', { name: COPY['move.connectEthereum'], exact: true });
@@ -128,12 +129,13 @@ test.describe('other networks', () => {
     expect(watch.pageErrors).toEqual([]);
   });
 
-  test('9 across: the form, both directions in the select', async ({ page }) => {
+  test('9 across: the form, the arrow names both directions', async ({ page }) => {
     await open(page, '/', COPY['nav.swap']); await connected(page);
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-    const select = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
-    await expect(select.locator('option')).toHaveText([t('move.in', { chain: NET.bridge!.chainName, network: NET.label }), t('move.out', { chain: NET.bridge!.chainName, network: NET.label })]);
-    await select.selectOption('out');
+    const leads = (way: 'move.in' | 'move.out') => t('move.switch', { direction: t(way, { chain: NET.bridge!.chainName, network: NET.label }) });
+    await expect(directionButton(page)).toHaveAccessibleName(leads('move.out'));
+    await pickDirection(page, 'out');
+    await expect(directionButton(page)).toHaveAccessibleName(leads('move.in'));
     await page.getByRole('button', { name: 'Send to another address' }).click();
     await expect(page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true })).toBeVisible();
     await shoot(page, 9, 'across', 'form-both-directions');
@@ -160,7 +162,7 @@ test.describe('other networks', () => {
       };
       await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
       await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-      await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+      await pickDirection(page, 'out');
       await page.getByRole('combobox', { name: 'To Sepolia' }).selectOption('USDT');
       await page.getByLabel('Amount of tUSDT').fill('2');
       await page.getByRole('button', { name: 'Send to another address' }).click();

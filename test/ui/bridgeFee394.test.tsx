@@ -11,6 +11,7 @@ import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import type { Route } from '../../src/bridge/polkadex.ts';
 import { ETH, moveSetup } from '../helpers/moveSetup.ts';
 import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
+import { pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -30,7 +31,7 @@ describe('the review shows the live bridge fee', () => {
     vi.mocked(m.chain.route).mockResolvedValue(route);
     m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 18n, status: 'Liquid' } });
     await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
-    await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+    await pickDirection(user, 'out');
     await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), asset);
     await user.type(screen.getByLabelText(t('move.amount', { asset: symbol })), text);
     await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);

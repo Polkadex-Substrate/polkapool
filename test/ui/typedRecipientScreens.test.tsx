@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
 import { flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+import { pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const OTHER = `0x${'ab'.repeat(20)}`;
@@ -16,7 +17,7 @@ async function moveOut(m: ReturnType<typeof mountApp>, user: ReturnType<typeof u
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   if (recipient) await user.click(screen.getByRole('button', { name: 'Send to another address' }));
   if (recipient) await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), recipient);

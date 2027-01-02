@@ -4,6 +4,7 @@ import { enlarge } from './support/enlarge.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { checkMoveCard } from './support/layoutProposal.ts';
+import { pickDirection } from './support/direction.ts';
 
 for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
   for (const first of [false, true]) {
@@ -16,7 +17,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
       await connectWallet(page, wallet);
       await page.getByRole('button', { name: COPY['move.across'] }).click();
-      await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+      await pickDirection(page, 'out');
       const to = page.getByRole('combobox', { name: 'To ' + chain, exact: true });
       await to.selectOption(first ? 'PDEX' : 'USDT');
       await page.locator('.move-details > summary').click();

@@ -15,6 +15,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { memoryStorage } from '../helpers/fakeSession.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 import { CONTRACT, ETH } from '../helpers/moveSetup.ts';
+import { pickDirection } from '../helpers/direction.ts';
 
 beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -24,7 +25,7 @@ async function openOut(user: ReturnType<typeof userEvent.setup>, storage = memor
   const m = mountApp({ storage }); await settle(m);
   await user.click(await screen.findByRole('button', { name: t('move.across') }));
   await connectPolkadex(user);
-  await user.selectOptions(await screen.findByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   return m;
 }
 

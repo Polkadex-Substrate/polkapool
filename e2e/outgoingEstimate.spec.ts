@@ -9,6 +9,7 @@ import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { captureWarning } from './support/screenVisibility.ts';
 import type { E2eWallet } from './support/wallet.ts';
+import { pickDirection } from './support/direction.ts';
 
 async function openPendingMove(page: Page, wallet: E2eWallet, ageMinutes: number, timeoutSeconds: number | null, receipt = () => 0n) {
   const record = {
@@ -43,7 +44,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'] }).click();
-    await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+    await pickDirection(page, 'out');
     const summary = page.locator('.move-card .quote-summary');
     const estimate = summary.getByText(COPY['move.waitOut'], { exact: true });
     await expect(summary.getByText('Funds can arrive in about 5 minutes', { exact: true })).toBeVisible();

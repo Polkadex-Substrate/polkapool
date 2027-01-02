@@ -69,6 +69,10 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
   useLayoutEffect(() => trackStickyTop(topbar.current!), []);
   const { pathname } = useLocation();
   const [testnetHidden, setTestnetHidden] = useState(false);
+  // The notice and the label say the same thing, so the page shows one of them at a time (#541).
+  const testnetNotice = net.features.testnetBanner && !testnetHidden;
+  const networkLabel = testnetNotice ? null : net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge');
+  const networkLink = useRef<HTMLAnchorElement>(null);
   const connection = svc.conn;
   // The provider renders again on every change of the status file.
   const stop = countryStop(svc.status!.getSnapshot());
@@ -79,10 +83,10 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
   return (
     <div className={quietFeedback ? 'app app-quiet-feedback' : 'app'}>
       <a className="skip-link" href="#main-content" onClick={(e) => { e.preventDefault(); skipToContent(); }}>{t('shell.skipToContent')}</a>
-      {net.features.testnetBanner && !testnetHidden && (
+      {testnetNotice && (
         <div className="strip strip-testnet" role="note">
           <span className="strip-text">{t('network.testnet.banner')}</span>
-          <button type="button" className="strip-close" aria-label={t('shell.dismissNotice')} onClick={() => setTestnetHidden(true)}>
+          <button type="button" className="strip-close" aria-label={t('shell.dismissNotice')} onClick={() => { setTestnetHidden(true); networkLink.current!.focus(); }}>
             <CloseIcon />
           </button>
         </div>
@@ -109,15 +113,12 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
           </nav>
           <div className="topbar-end">
             <Link
-              to="/status"
+              to="/status" ref={networkLink}
               className={`network-connection network-connection-${connectionTone}`}
-              aria-label={connectionName(net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge'), connectionLabel, net.label)}
+              aria-label={connectionName(networkLabel, connectionLabel, net.label)}
               title={svc?.session?.endpoint() ?? net.rpc.endpoints[0]}
             >
-              <span className={net.isTestnet ? 'network-label network-label-testnet' : 'network-label'}>
-                {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
-              </span>
-              {' '}
+              {networkLabel && <><span className={net.isTestnet ? 'network-label network-label-testnet' : 'network-label'}>{networkLabel}</span>{' '}</>}
               <span className="network-state" role="status" aria-live="polite" aria-atomic="true">
                 <span className="connection-dot" aria-hidden="true" />
                 {connectionLabel}

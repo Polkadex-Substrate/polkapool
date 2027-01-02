@@ -7,12 +7,14 @@ import { t } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush } from '../helpers/fakeSession.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
+import { currentDirection, directionButton, findDirection, pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const select = (name: string): HTMLSelectElement => screen.getByRole('combobox', { name });
-const direction = () => select(t('move.direction'));
 const description = (control: HTMLElement) => document.getElementById(control.getAttribute('aria-describedby')!)!.textContent?.trim();
+/** The way the arrow leads to is closed: it says so and a press does nothing. */
+const closed = () => directionButton().getAttribute('aria-disabled') === 'true';
 const first = (): HTMLInputElement => screen.getByRole('checkbox', { name: /First swap/ });
 const primary = (): HTMLButtonElement => document.querySelector('.move-card button[type=submit]')!;
 async function openMove(net = TESTNET) {
@@ -22,7 +24,7 @@ async function openMove(net = TESTNET) {
   const m = mountApp({ net }), user = userEvent.setup();
   await settle(m);
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  await screen.findByLabelText(t('move.direction'));
+  await findDirection();
   const move = m.services().move!;
   const block = (key: string) => { paused = key; };
   const refresh = async (key: string) => {
@@ -44,7 +46,7 @@ test('direct transfers link both configured balances in either direction and dis
   expect(to.value).toBe('USDT');
   expect(move.getSnapshot()).toMatchObject({ form: { asset: 'USDT', text: '' }, recipientConfirmed: false });
   await user.type(screen.getByLabelText('Amount of USD'), '5');
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   expect(select('From Home').value).toBe('USDT');
   expect(select('To Peer').value).toBe('USDT');
   expect(move.getSnapshot().form.text).toBe('');
@@ -55,7 +57,7 @@ test('direct transfers link both configured balances in either direction and dis
 
 test('outgoing swaps show the actual spend asset and never silently restore a swap after reversing', async () => {
   const { user, move, m } = await openMove();
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   await user.click(first());
   const from = select('From Polkadex testnet'), to = select('To Sepolia');
   expect([from.value, to.value]).toEqual(['USDT', 'PDEX']);
@@ -65,10 +67,10 @@ test('outgoing swaps show the actual spend asset and never silently restore a sw
   expect(move.getSnapshot()).toMatchObject({ form: { asset: 'USDT', text: '' }, workspace: { swapFirst: true, route: null } });
   await user.selectOptions(to, 'PDEX');
   expect(from.value).toBe('USDT');
-  await user.selectOptions(direction(), 'in');
+  await pickDirection(user, 'in');
   expect(select('From Sepolia').value).toBe('PDEX');
   expect(select('To Polkadex testnet').value).toBe('PDEX');
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   expect(first().checked).toBe(false);
   expect(m.send).not.toHaveBeenCalled();
   expect(m.chain.send).not.toHaveBeenCalled();
@@ -79,21 +81,20 @@ test('an unavailable reverse direction is explained and cannot replace the selec
   await user.type(screen.getByLabelText('Amount of PDEX'), '45');
   const original = move.getSnapshot().form;
   block('moveOut');
-  await user.selectOptions(direction(), 'out');
+  await user.click(directionButton());
   expect(move.getSnapshot().form).toBe(original);
   expect(move.getSnapshot().error).toBeNull();
-  expect(direction().options[1]!.disabled).toBe(true);
-  expect(description(direction())).toBe('Polkadex testnet to Sepolia. ' + t('status.dir.why.unverified') + ' Help with moves');
+  expect(closed()).toBe(true);
+  expect(description(directionButton())).toBe('Polkadex testnet to Sepolia is closed. ' + t('status.dir.why.unverified') + ' Help with moves');
   expect(screen.getByRole('link', { name: 'Help with moves' }).getAttribute('href')).toBe('/help?topic=move-closed');
   expect(primary().disabled).toBe(false);
   await refresh('moveIn');
-  expect(description(direction())).toBe('Sepolia to Polkadex testnet. ' + t('status.dir.why.unverified') + ' Help with moves');
-  expect(direction().options[0]!.disabled).toBe(true);
-  expect(direction().options[1]!.disabled).toBe(false);
+  expect(description(directionButton())).toBe('Sepolia to Polkadex testnet is closed. ' + t('status.dir.why.unverified') + ' Help with moves');
+  expect(closed()).toBe(false);
   expect(primary().disabled).toBe(true);
   expect(select('From Sepolia').disabled).toBe(true);
   expect(select('To Polkadex testnet').disabled).toBe(true);
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   expect(primary().disabled).toBe(true);
   await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   expect(primary().disabled).toBe(false);
@@ -101,7 +102,7 @@ test('an unavailable reverse direction is explained and cannot replace the selec
 
 test.each(['swap', 'routeSell'])('a %s pause freezes a mixed pair but still lets the user choose direct', async key => {
   const { user, move, refresh, m } = await openMove();
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   await user.click(first());
   await user.type(screen.getByLabelText('Amount of tUSDT'), '5');
   await refresh(key);
@@ -125,7 +126,7 @@ test.each(['swap', 'routeSell'])('a %s pause freezes a mixed pair but still lets
 
 test('a stale optional step and stale token edits are refused before changing the form', async () => {
   const { user, move, m, block } = await openMove();
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   const original = move.getSnapshot().form;
   block('routeSell'); await user.click(first());
@@ -144,7 +145,7 @@ test('a stale optional step and stale token edits are refused before changing th
 
 test('a paused swap keeps a single Status link even when switching to direct', async () => {
   const { user, refresh } = await openMove();
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   await user.click(first());
   await refresh('swap');
   const status = () => screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href');
@@ -166,13 +167,13 @@ test('a pause between render and submit explains the refusal without starting a 
 test('the transfer introduction does not promise a swap after every move', async () => {
   await openMove();
   expect(screen.getByText('You can include a swap on Polkadex.')).toBeTruthy();
-  expect(screen.queryByText(/^Move tokens between/)).toBeNull();
+  expect(screen.getAllByText(/^Move tokens between/)).toEqual([screen.getByRole('heading', { level: 1 })]);
   expect(select('From Sepolia').value).toBe(select('To Polkadex testnet').value);
 });
 
 test('a full transfer pause locks even a checked swap until the direction reopens', async () => {
   const { user, move, refresh } = await openMove();
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   await user.click(first());
   await user.type(screen.getByLabelText('Amount of tUSDT'), '7');
   await refresh('moveOut');
@@ -181,7 +182,7 @@ test('a full transfer pause locks even a checked swap until the direction reopen
   expect(primary().disabled).toBe(true);
   for (const name of ['From Polkadex testnet', 'To Sepolia']) {
     expect(select(name).disabled).toBe(true);
-    expect(select(name).getAttribute('aria-describedby')).toBe(direction().getAttribute('aria-describedby'));
+    expect(select(name).getAttribute('aria-describedby')).toBe(directionButton().getAttribute('aria-describedby'));
   }
   await refresh('');
   expect(first().disabled).toBe(false);
@@ -195,16 +196,15 @@ test('late signing unavailability blocks the outgoing choice but leaves incoming
   await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   const session = m.services().session!, caps = session.capabilities();
   vi.spyOn(session, 'capabilities').mockReturnValue({ ...caps, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } });
-  await user.selectOptions(direction(), 'out');
+  await user.click(directionButton());
   expect(move.getSnapshot().form.direction).toBe('in');
-  expect(direction().options[1]!.disabled).toBe(true);
-  expect(direction().options[0]!.disabled).toBe(false);
+  expect(closed()).toBe(true);
   expect(primary().disabled).toBe(false);
 });
 
 test('outgoing review rechecks runtime signing at submit and preserves the selected token', async () => {
   const { user, move, m } = await openMove();
-  await user.selectOptions(direction(), 'out');
+  await pickDirection(user, 'out');
   await user.selectOptions(select('To Sepolia'), 'USDT');
   const review = vi.spyOn(move, 'review'), session = m.services().session!, caps = session.capabilities();
   vi.spyOn(session, 'capabilities').mockReturnValue({ ...caps, signing: { ok: false, reason: 'runtime.checking' } });
@@ -213,34 +213,32 @@ test('outgoing review rechecks runtime signing at submit and preserves the selec
   expect(primary().disabled).toBe(true);
   expect(select('To Sepolia').value).toBe('USDT');
   expect(first().disabled).toBe(true);
-  expect(description(primary())).toBe('Polkadex testnet to Sepolia. You cannot approve on Polkadex right now. Help with moves');
+  expect(description(primary())).toBe('Polkadex testnet to Sepolia is closed. You cannot approve on Polkadex right now. Help with moves');
 });
 
-test('the wrapping direction text tracks configured choices and cannot replace the native label', async () => {
+test('the arrow names the configured networks and cannot lead to a closed way', async () => {
   const { user, refresh } = await openMove({ ...TESTNET, label: 'Home', bridge: { ...TESTNET.bridge!, chainName: 'Peer' } });
-  const value = () => document.querySelector('.move-direction-value');
-  expect(value()?.getAttribute('aria-hidden')).toBe('true');
-  expect(value()?.textContent).toBe('Peer to Home');
-  expect(screen.getByLabelText('Networks to use')).toBe(direction());
-  await user.selectOptions(direction(), 'out');
-  expect(value()?.textContent).toBe('Home to Peer');
+  const leads = () => directionButton().getAttribute('aria-label');
+  expect(leads()).toBe('Send the other way: Home to Peer');
+  await pickDirection(user, 'out');
+  expect(leads()).toBe('Send the other way: Peer to Home');
   await refresh('moveIn');
-  expect(direction().options[0]!.disabled).toBe(true);
-  await user.selectOptions(direction(), 'in');
-  expect(value()?.textContent).toBe('Home to Peer');
-  expect(direction().value).toBe('out');
+  expect(closed()).toBe(true);
+  await user.click(directionButton());
+  expect(leads()).toBe('Send the other way: Peer to Home');
+  expect(currentDirection()).toBe('out');
 });
 
 test('one shared notice explains a pause in both directions and disappears on recovery', async () => {
   const { m, move } = await openMove();
   const gate = vi.spyOn(StatusClient.prototype, 'allows').mockReturnValue(false);
   act(() => move.clearError());
-  expect(description(direction())).toBe('Both ways are closed. ' + t('status.dir.why.unverified') + ' Help with moves');
-  expect(direction().options[0]!.disabled).toBe(true);
-  expect(direction().options[1]!.disabled).toBe(true);
+  expect(description(directionButton())).toBe('Both ways are closed. ' + t('status.dir.why.unverified') + ' Help with moves');
+  expect(closed()).toBe(true);
   gate.mockReturnValue(true);
   act(() => move.clearError());
-  expect(direction().hasAttribute('aria-describedby')).toBe(false);
+  expect(description(directionButton())).toBe(t('move.linkedWay'));
+  expect(closed()).toBe(false);
   expect(screen.queryByRole('link', { name: 'Help with moves' })).toBeNull();
   expect(m.chain.send).not.toHaveBeenCalled();
 });

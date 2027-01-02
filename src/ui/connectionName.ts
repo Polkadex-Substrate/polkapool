@@ -5,6 +5,8 @@
 // the word, so it is left out.
 import { t } from '../copy/en.ts';
 
-export function connectionName(badge: string, status: string, network: string): string {
+// While the test network notice is on the page the badge is not shown, so it is not spoken either (#541).
+export function connectionName(badge: string | null, status: string, network: string): string {
+  if (badge === null) return t('network.connection.details.plain', { status, network });
   return t(network === badge ? 'network.connection.details.short' : 'network.connection.details', { badge, status, network });
 }

@@ -26,6 +26,7 @@ import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTran
 import { showWalletMinimum } from './support/walletMinimum.ts';
 import { showWalletTypeahead } from './support/walletTypeahead.ts';
 import { showKeptActivity } from './support/activityKept.ts';
+import { directionButton } from './support/direction.ts';
 
 const ENABLED = process.env.SPRINT5_SCREENS === '1';
 const DIR = process.env.SCREENS_DIR ?? '';
@@ -247,7 +248,7 @@ test.describe('Move keyboard review', () => {
     await press(page, page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
     await expect(banner.getByRole('button', { name: shortAddress(wallet.address) })).toBeVisible();
     await press(page, page.getByRole('button', { name: COPY['move.across'], exact: true }));
-    await press(page, page.getByLabel(COPY['move.direction'], { exact: true }), 'End');
+    await press(page, directionButton(page));
     await press(page, page.getByRole('combobox', { name: 'To Sepolia' }), 'End');
     await press(page, page.getByRole('button', { name: 'Send to another address' }));
     const recipient = '0x' + '12'.repeat(20);

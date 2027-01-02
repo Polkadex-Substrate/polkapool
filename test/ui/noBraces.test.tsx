@@ -7,6 +7,7 @@ import { t } from '../../src/copy/en.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { plain } from '../helpers/nb.ts';
+import { directionButton, findDirection, pickDirection } from '../helpers/direction.ts';
 
 beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -30,12 +31,13 @@ test('Swap with the settings and the keep-minimum toggle on, Pool with settings 
   expect(body()).toContain('The limit can be at most 5%.'); expect(body()).toContain('0.3% of every swap, kept in the pool'); expect(body()).not.toContain('{');
 });
 
-test('the Move screen names the chain and the network from config in the select, the recipient label and the steps', async () => {
+test('the Move screen names the chain and the network from config on the arrow, the recipient label and the steps', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(await screen.findByRole('button', { name: t('move.across') }));
-  const select = await screen.findByLabelText(t('move.direction'));
-  expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Sepolia to Polkadex testnet', 'Polkadex testnet to Sepolia']);
-  await user.selectOptions(select, 'out');
+  await findDirection();
+  expect(directionButton().getAttribute('aria-label')).toBe('Send the other way: Polkadex testnet to Sepolia');
+  await pickDirection(user, 'out');
+  expect(directionButton().getAttribute('aria-label')).toBe('Send the other way: Sepolia to Polkadex testnet');
   await user.click(screen.getByRole('button', { name: 'Send to another address' }));
   expect(screen.getByRole('textbox', { name: 'Address that gets the funds on Sepolia' })).toBeTruthy();
   expect(screen.getByLabelText('From Polkadex testnet')).toBeTruthy();

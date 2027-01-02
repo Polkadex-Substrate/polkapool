@@ -29,7 +29,8 @@ for (const [width, scale] of [[375, 1], [320, 1], [320, 2], [768, 1], [1280, 1]]
     await info.attach(`swap-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     if (width === 375) await expect(action).toBeInViewport({ ratio: 1, timeout: 3000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await action.scrollIntoViewIfNeeded();
+    // The page scrolls in whole pixels, so a button brought just to the edge can keep a fraction of a pixel outside.
+    await action.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await expect(action).toBeInViewport({ ratio: 1 });
     await expectUncovered(action);
   });

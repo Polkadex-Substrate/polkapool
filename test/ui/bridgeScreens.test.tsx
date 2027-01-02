@@ -18,6 +18,7 @@ import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { fakeSession, flush, manualTimers, memoryStorage, TX_HASH, P } from '../helpers/fakeSession.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { directionButton, pickDirection } from '../helpers/direction.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT, COMMITMENT = `0x${'33'.repeat(32)}`;
@@ -32,7 +33,7 @@ test('missing Ethereum injection and unsaved history are visible on the move scr
   m.services().factories.win = null; await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
   vi.spyOn(m.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1'); await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   await user.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
@@ -138,7 +139,7 @@ async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEv
 }
 test('UI-22 Move: Enter does what "Set up a swap" does, the same function the click calls', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   const button = screen.getByRole('button', { name: 'Set up a swap' });
   expect(button.getAttribute('type')).toBe('submit');
@@ -156,7 +157,7 @@ test.each([
   ['unavailable', 'move.unavailable'],
 ] as const)('Move network refusal for %s stops before the swap', async (state, key) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   vi.mocked(m.chain.route).mockRejectedValueOnce(new Error(key));
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
@@ -171,7 +172,7 @@ test.each([
 // check runs does nothing even if the fieldset ever stops blocking Enter.
 test('UI-22 Move: a second submit while Set up a swap is checking starts nothing', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   const form = screen.getByRole('button', { name: t('move.startSwap') }).closest('form')!;
   const check = vi.spyOn(m.services().move!, 'checkRoute').mockImplementation(() => new Promise(() => {}));
@@ -183,7 +184,7 @@ test('UI-22 Move: a second submit while Set up a swap is checking starts nothing
 });
 test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap handles %s without a new signing request', async (mode) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   const { move, swap } = m.services();
   if (mode === 'paused') vi.spyOn(move!, 'checkRoute').mockImplementation(async () => { vi.spyOn(move!, 'allowsRoute').mockReturnValue(false); return route; });
@@ -277,7 +278,8 @@ test('a pending Move explains wallet rejection without losing the unknown-outcom
   expect(screen.queryByText(/reject the request in your wallet/i)).toBeNull();
   const disconnect = screen.getByRole('button', { name: t('move.disconnectEthereum') });
   expect(disconnect.closest('fieldset[disabled]')).toBeNull();
-  expect(screen.getByLabelText(t('move.direction')).closest('fieldset[disabled]')).toBeTruthy();
+  expect(directionButton().getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })).closest('fieldset[disabled]')).toBeTruthy();
   await user.click(disconnect);
   expect(screen.getByRole('button', { name: t('move.connectEthereum') })).toBeTruthy();
   expect(screen.queryByRole('button', { name: t('move.review') })).toBeNull();
@@ -287,7 +289,7 @@ test('a pending Move explains wallet rejection without losing the unknown-outcom
 test.each(['invalid', 'nativeFeeUnavailable'] as const)('Move action alert before review: %s', async (reason) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   if (reason === 'invalid') {
-    await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+    await pickDirection(user, 'out');
     // Correct length, bad mixed-case checksum.
     await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), '0x52908400098527886e0F7030069857D2E4169EE7');
   } else {
@@ -304,7 +306,7 @@ test.each(['invalid', 'nativeFeeUnavailable'] as const)('Move action alert befor
 
 test.each(['failed', 'notSent'] as const)('Move action alert after review: %s', async (reason) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
@@ -422,7 +424,7 @@ test('Activity exports moves with local history and imports them for read-only s
 });
 test('swap then move requires finalized actual proceeds; an unavailable route stops before the swap', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
   vi.mocked(m.chain.route).mockRejectedValueOnce(new Error('move.notRegistered'));
@@ -590,7 +592,7 @@ test('a typed-in swap reference can be changed until the swap result is known (a
 });
 test('a staged swap cancelled in the wallet shows the swap form again after "Swap again", never a check of a swap that was not sent (audit UI-1)', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
   const { move, swap } = m.services();
@@ -728,7 +730,7 @@ test.each([
   const user = userEvent.setup();
   await ready(m, user);
   if (step === 'outgoing') {
-    await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+    await pickDirection(user, 'out');
     await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Fixture EVM' })), ETH);
   } else {
     await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
@@ -764,7 +766,7 @@ test.each([
 
 test('the Move review explains the network check and blocks a second press before the wallet opens', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
@@ -787,7 +789,7 @@ test('the Move review explains the network check and blocks a second press befor
 test.each(['balance', 'offline'] as const)('Move rechecks %s at confirmation and lets the user review again after fixing it', async problem => {
   const m = mount(), user = userEvent.setup();
   await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   const review = () => screen.getByRole('button', { name: t('move.review') });
@@ -827,7 +829,7 @@ test('Move explains a delivery fee shortfall even when the token and network fee
   const net = { ...TESTNET, bridge: { ...TESTNET.bridge!, relayerFee: P } };
   const m = mount(memoryStorage(), true, net), user = userEvent.setup();
   await ready(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   // The buffered network fee is 1200 base units. Vary only the delivery funds by one unit.

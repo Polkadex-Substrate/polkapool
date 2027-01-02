@@ -37,10 +37,10 @@ describe('UI shell', () => {
     expect(at('/faucet', {...props, net: MAINNET})).toContain(esc(COPY['shell.notFound']));
     expect(at('/', {...props, net: MAINNET})).not.toContain(link);
   });
-  test('testnet frame: banner, badge, navigation, version', () => {
+  test('testnet frame: banner, navigation, version', () => {
     const html = at('/');
     expect(html).toContain(COPY['network.testnet.banner']);
-    expect(html).toContain(COPY['network.testnet.badge']);
+    expect(html).not.toContain('network-label'); // the notice says it; the label takes over once it is closed (#541)
     for (const k of ['nav.swap', 'nav.pool', 'nav.activity', 'nav.status', 'nav.help'] as const) expect(html).toContain(COPY[k]);
     expect(html).toContain('Version 0.1.0 (abc1234)');
     expect(html).toContain(COPY['conn.connecting']); // server render: no connection yet

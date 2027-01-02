@@ -5,6 +5,7 @@ import { test } from './support/disconnected.ts';
 import { enlarge } from './support/enlarge.ts';
 import { connection, expect, open } from './support/fixtures.ts';
 import { checkMoveCard } from './support/layoutProposal.ts';
+import { pickDirection } from './support/direction.ts';
 
 for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
   for (const state of ['incoming', 'outgoing'] as const) {
@@ -35,7 +36,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         }
       }
       await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-      await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption(incoming ? 'in' : 'out');
+      await pickDirection(page, incoming ? 'in' : 'out');
       await page.getByRole('combobox', { name: 'From ' + sourceName, exact: true }).selectOption('USDT');
       await expect(page.getByRole('combobox', { name: 'To ' + destination, exact: true })).toHaveValue('USDT');
       await checkMoveCard(page);

@@ -142,9 +142,13 @@ export async function open(page: Page, hash: string, heading: string): Promise<v
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
 
-/** The connection indicator in the top bar (a link whose name starts with its visible text, the badge and the state word; the whole name is pinned). */
+/**
+ * The connection indicator in the top bar: a link whose name starts with its visible text. That is the state word, with the
+ * badge before it once the test network notice is closed (#541). The whole name is pinned either way.
+ */
 export function connection(page: Page, word: string) {
-  return page.getByRole('link', { name: connectionPattern(COPY['network.testnet.badge'], word, TESTNET.label) });
+  const link = (badge: string | null) => page.getByRole('link', { name: connectionPattern(badge, word, TESTNET.label) });
+  return link(null).or(link(COPY['network.testnet.badge']));
 }
 
 export async function cspViolations(page: Page): Promise<string[]> {

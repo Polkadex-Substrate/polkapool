@@ -18,6 +18,7 @@ import { AddressLine } from '../../src/features/bridge/AddressLine.tsx';
 import { CONTRACT, ETH, TOKEN, ALICE } from '../helpers/moveSetup.ts';
 import { flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+import { pickDirection } from '../helpers/direction.ts';
 
 let written: string[] = [], clipboardFails = false;
 beforeEach(() => { written = []; clipboardFails = false; });
@@ -39,7 +40,7 @@ async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: 
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   if (direction === 'out') {
-    await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+    await pickDirection(user, 'out');
     await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), recipient);
   }
   await user.click(await screen.findByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });

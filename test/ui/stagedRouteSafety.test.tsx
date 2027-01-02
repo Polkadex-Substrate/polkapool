@@ -16,6 +16,7 @@ import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { ALICE, COMMITMENT, ETH, moveSetup } from '../helpers/moveSetup.ts';
 import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
+import { pickDirection } from '../helpers/direction.ts';
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fixtures only')));
@@ -286,7 +287,7 @@ test.each(['resolve', 'reject'])('Back invalidates a pending continuation even o
   await user.click(button(t('move.continueMove')));
   expect(m.chain.route).toHaveBeenCalledOnce();
   await user.click(button(t('move.back')));
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'in');
+  await pickDirection(user, 'in');
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'PDEX');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '22');
   const form = move.getSnapshot().form;
@@ -325,7 +326,7 @@ test('leaving recovery and editing the transfer cannot change the saved swap on 
   const m = mountApp({ storage }), user = userEvent.setup(); await settle(m);
   await user.click(button(t('move.across')));
   await user.click(await screen.findByRole('button', { name: t('move.back') }));
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'in');
+  await pickDirection(user, 'in');
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'PDEX');
   cleanup();
   const next = mountApp({ storage }); await settle(next);
