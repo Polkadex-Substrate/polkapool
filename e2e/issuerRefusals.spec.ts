@@ -29,7 +29,7 @@ test('issuer refusals at both widths with normal and doubled text', async ({ pag
           await page.setViewportSize({ width, height: 900 });
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           const alert = page.getByRole('alert').filter({ hasText: t(key, { chain: 'Sepolia' }) });
-          await alert.scrollIntoViewIfNeeded();
+          await alert.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
           await expect(alert).toBeInViewport({ ratio: 1 });
           expect(await alert.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
           await info.attach(`${key}-${width}-${scale}x.png`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
