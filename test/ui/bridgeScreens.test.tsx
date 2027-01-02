@@ -286,6 +286,19 @@ test('a pending Move explains wallet rejection without losing the unknown-outcom
   expect(m.send).toHaveBeenCalledTimes(1);
 });
 
+test('a wallet that runs out of Ether under an open review is told which token it needs (#549)', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  vi.mocked(EvmBridge.prototype.quote).mockRejectedValue(new Error('move.noFeeToken'));
+  await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); });
+  expect(screen.getByRole('alert').textContent).toBe('You need some ETH in your wallet to pay the network fee.');
+  expect(m.send).not.toHaveBeenCalled();
+});
+
 test.each(['invalid', 'nativeFeeUnavailable'] as const)('Move action alert before review: %s', async (reason) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   if (reason === 'invalid') {

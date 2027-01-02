@@ -10,6 +10,7 @@ import type { AppServicesValue } from './AppServices.tsx';
 import { wholeTokens } from './wholeTokens.tsx';
 import type { Head } from '../chain/swapSession.ts';
 import { noSub } from './noSub.ts';
+import { dateTimeText } from './dateTime.ts';
 
 type Account = { svc: AppServicesValue; address: string };
 type Asset = { symbol: string; decimals: number };
@@ -34,7 +35,7 @@ function useRead<T>(read: { (): Promise<T> }, now: () => number, refresh = '') {
 function ReadNotice({ phase, last }: ReadState<unknown>) {
   if (phase === 'ready') return null;
   return <p className="small">{t(phase === 'reading' ? 'swap.readingBalances' : 'wallet.balanceError')}
-    {last && <> {t('wallet.lastRead')} <time dateTime={last.at.toISOString()}>{last.at.toLocaleString()}</time></>}
+    {last && <> {t('wallet.lastRead')} <time dateTime={last.at.toISOString()}>{dateTimeText(last.at.getTime())}</time></>}
   </p>;
 }
 

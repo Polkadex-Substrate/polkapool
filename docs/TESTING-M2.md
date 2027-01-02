@@ -131,8 +131,8 @@ Open http://localhost:5173 in the browser with the extension.
    [ ] Wait 30 seconds while new blocks arrive. The message and the grey
    "Not enough PDEX" button stay. The button never turns into "Review swap" (#329).
 5. Optional, with an account that has between 0.5 and 1 PDEX and some tUSDT:
-   direction tUSDT to PDEX, any amount. [ ] "Add at least N PDEX to pay the
-   network fee of about F PDEX; 1 PDEX must stay in your wallet." (never
+   direction tUSDT to PDEX, any amount. [ ] "You need N PDEX more for the
+   network fee. We allow F PDEX in case it goes up. 1 PDEX must stay in your wallet." (never
    "not enough for the fee" when the fee is not the problem).
 6. Optional: open "Set a limit" (Set a limit for price protection),
    tick "Allow my wallet to go below 1 PDEX" under "PDEX to keep in your wallet".

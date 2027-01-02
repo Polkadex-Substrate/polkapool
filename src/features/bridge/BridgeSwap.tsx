@@ -53,8 +53,9 @@ function RecipientChoice({ value, clear, children }: { value: string; clear: () 
   </div>;
 }
 
-function estimateProblem(error: unknown): string {
+function estimateProblem(error: unknown, feeToken: string): string {
   switch (error instanceof Error && error.message) {
+    case 'move.noFeeToken': return t('move.noFeeToken', { feeToken });
     case 'move.balance': return t('move.estimateBalance');
     case 'move.capExceeded': return t('move.estimateCap');
     case 'move.roundsToZero':
@@ -68,7 +69,7 @@ function estimateProblem(error: unknown): string {
 
 // Snapshot identity invalidates a quote on the very first render after a
 // form, account or runtime change. Never reuse a preview for approval.
-function useDirectEstimate(c: MoveController, snapshot: MoveSnapshot | null) {
+function useDirectEstimate(c: MoveController, snapshot: MoveSnapshot | null, feeToken: string) {
   const [result, setResult] = useState<{ snapshot: MoveSnapshot; quote: MoveReview | string }>();
   useEffect(() => {
     setResult(undefined);
@@ -76,7 +77,7 @@ function useDirectEstimate(c: MoveController, snapshot: MoveSnapshot | null) {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
-      const quote = await c.readQuote().catch(estimateProblem);
+      const quote = await c.readQuote().catch((e: unknown) => estimateProblem(e, feeToken));
       if (!active) return;
       setResult({ snapshot, quote });
       timer = setTimeout(() => {
@@ -86,7 +87,7 @@ function useDirectEstimate(c: MoveController, snapshot: MoveSnapshot | null) {
     };
     timer = setTimeout(read, 400);
     return () => { active = false; clearTimeout(timer); };
-  }, [c, snapshot]);
+  }, [c, snapshot, feeToken]);
   return result?.snapshot === snapshot ? result.quote : undefined;
 }
 
@@ -216,7 +217,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     if (answer) swapSaving.current = null;
     return answer;
   };
-  const names = { chain: svc.net.bridge!.chainName, network: svc.net.label }; // this screen exists only with a bridge configuration
+  const names = { chain: svc.net.bridge!.chainName, network: svc.net.label, feeToken: svc.net.bridge!.nativeCurrency.symbol }; // this screen exists only with a bridge configuration
   const { chain } = names;
   const routeNames = { ...names, local: symbolOf(svc.net, 'PDEX'), remote: symbolOf(svc.net, 'USDT') };
   const opposite = (asset: AssetKey) => asset === 'PDEX' ? 'USDT' : 'PDEX';
@@ -411,7 +412,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       : needEthereum ? incoming ? 'move.sendEthereum' : 'move.receiveEthereum' : null
     : null;
   const direct = !route && stage === 'move' && !mixed && !blocked && !needsAmount && !pending && !s.busy && !s.review && !s.error;
-  const quote = useDirectEstimate(c, direct && !walletAction ? s : null);
+  const quote = useDirectEstimate(c, direct && !walletAction ? s : null, names.feeToken);
   const estimate = typeof quote === 'object' ? estimateText(quote, svc.net) : undefined;
   const reason = !direct ? null : walletAction ? t('move.estimateWallet')
     : quote === undefined ? t('move.estimateWait') : typeof quote === 'string' ? quote
@@ -441,7 +442,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const chainPrompt = s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>;
   const polkadexWallet = <div className="move-wallet-choice">
     {s.account && <span className="move-wallet-state">{t('move.polkadexLinked')}</span>}
-    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'wallet.connectWallet' : 'move.connectPolkadex')}</button>
+    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.changeWallet' : 'move.connectPolkadex')}</button>
   </div>;
   // Keep keyboard travel adjacent to whichever control opened the list.
   const picker = picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {
@@ -456,7 +457,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     </div>;
   const ethereumWallet = <div className="move-wallet-choice">
     {s.evmAccount && <span className="move-wallet-state">{t('move.ethereumLinked')}</span>}
-    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} aria-expanded={picking === 'wallet'} aria-controls={picking === 'wallet' ? pickerId : undefined} onClick={e => connectEvm(e.currentTarget)}>{t(s.evmAccount ? 'wallet.connectWallet' : 'move.connectEthereum')}</button>
+    <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} aria-expanded={picking === 'wallet'} aria-controls={picking === 'wallet' ? pickerId : undefined} onClick={e => connectEvm(e.currentTarget)}>{t(s.evmAccount ? 'move.changeWallet' : 'move.connectEthereum')}</button>
     {picking === 'wallet' && picker}
     {s.evmAccount && <button type="button" className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
   </div>;
@@ -694,7 +695,7 @@ function MoveReviewSheet({ c, review: r, svc, close }: { c: MoveController; revi
       <div><dt>{t('move.detailsHost')}</dt><dd><AddressLine address={svc.net.bridge!.host} explorer={explorer} /></dd></div>
       <div><dt>{t('move.sourceWallet')}</dt><dd><AddressLine address={r.sender} explorer={explorer} /></dd></div>
     </dl><code className="move-address">{r.callHex}</code></details>
-    {s.error && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { chain, network: svc.net.label, ...s.errorVars }, 'move.unavailable')}</p>}
+    {s.error && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { chain, network: svc.net.label, feeToken: svc.net.bridge!.nativeCurrency.symbol, ...s.errorVars }, 'move.unavailable')}</p>}
     <div className="sheet-actions">
       <button type="button" className="btn btn-ghost" onClick={close}>{t('swap.cancel')}</button>
       <button type="button" className="btn btn-cta" disabled={s.busy || (r.pasted && !s.recipientConfirmed)} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : action)}</button>

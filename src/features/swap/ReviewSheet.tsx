@@ -3,7 +3,7 @@ import { t } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import type { PolkadexAccount } from '../../wallets/injected.ts';
 import type { SwapController, SwapSnapshot } from './controller.ts';
-import { amountText, issueText, limitVars, percentText, shortAddress, symbolOf } from './format.ts';
+import { amountText, exactText, issueText, limitVars, percentText, shortAddress, symbolOf } from './format.ts';
 import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
 import { reviewFigures } from '../../ui/wholeTokens.tsx';
@@ -55,7 +55,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
             <TokenIcon asset={m.pay.asset} size={36} />
             <div className="hero-text">
               <p className="hero-label">{t(exactIn ? 'swap.youPay' : 'swap.youPayAbout')}</p>
-              <p className="hero-amount">{reviewFigures(fmt(m.pay))}</p>
+              <p className="hero-amount">{reviewFigures(exactIn ? exactText(net, m.pay.amount, m.pay.asset) : fmt(m.pay))}</p>
             </div>
           </div>
           <div className="hero-arrow" aria-hidden="true"><ArrowDownIcon /></div>

@@ -9,6 +9,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { hash } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
+import { dateTimeText } from '../../src/ui/dateTime.ts';
 
 afterEach(cleanup);
 test('the hidden prefix names the title and the same start time the row shows', () => {
@@ -20,7 +21,7 @@ test('the hidden prefix names the title and the same start time the row shows', 
   }));
   expect(prefixes[0]!.prefix).not.toBe(prefixes[1]!.prefix);
   rows.forEach((r, i) => {
-    const time = new Date(r.created).toLocaleString();
+    const time = dateTimeText(r.created);
     expect(prefixes[i]!.when).toBe(t('activity.when', { time }));
     expect(prefixes[i]!.prefix).toBe(t('move.stateFor', { title: prefixes[i]!.title, time }));
   });

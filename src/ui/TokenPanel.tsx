@@ -109,16 +109,14 @@ export function TokenPanel(p: {
   const tagId = `${p.id}-tag`, balanceId = `${p.id}-balance`;
   const describedBy = [p.hintId, p.tag ? tagId : null, p.balance === null ? null : balanceId, p.issueId].filter(Boolean).join(' ');
   const picker = p.picker;
-  // Keep the network label attached to the native token on every page. The
-  // pool and swap cards should not identify the same PDEX differently.
-  const names = [p.net.label, t(p.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')];
-  const [name, other] = p.asset === 'PDEX' ? names : names.reverse();
+  // Both tokens name their network on every page, so the pool and swap cards
+  // never describe the same token differently (#551).
   const chip = picker ? <LocalToken asset={p.asset} net={p.net} picker={picker} /> : (
     <span className="token-chip" aria-hidden="true">
       <TokenIcon asset={p.asset} size={32} />
       <span className="token-identity">
         <span>{symbol}</span>
-        <span className="token-name" data-other={other}>{name}</span>
+        <span className="token-name">{p.net.label}</span>
       </span>
     </span>
   );

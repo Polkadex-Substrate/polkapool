@@ -71,8 +71,9 @@ export function buildReview(i: ReviewInput): ReviewModel {
     } else {
       const v = leftAfter(i.balances.usdt.balance, [q.amountIn]);
       left.push({ asset: 'USDT', amount: v >= 0n ? v : null });
-      const p = leftAfter(i.balances.native.free, [feeLeaves]);
-      left.push({ asset: 'PDEX', amount: p >= 0n && i.fee !== null ? p : null });
+      // The bought PDEX arrives in the same transaction. Count the least that can arrive (#550).
+      const p = leftAfter(i.balances.native.free, [feeLeaves]) + (minOut ?? q.amountOut);
+      left.push({ asset: 'PDEX', amount: i.fee !== null && i.balances.native.free >= feeLeaves ? p : null });
     }
   }
   return {

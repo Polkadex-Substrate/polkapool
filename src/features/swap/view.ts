@@ -140,8 +140,12 @@ export function rateBase(quote: { amountIn: bigint; amountOut: bigint } | null, 
 
 export type StepStatus = 'done' | 'active' | 'todo' | 'error';
 
-/** The four steps the tracker draws, as a status each; the words on the main line stay the lifecycle's own (txView). */
-export function trackerSteps(state: { name: TxStateName; note?: string }): [StepStatus, StepStatus, StepStatus, StepStatus] {
+/**
+ * The four steps the tracker draws, as a status each; the words on the main line stay the lifecycle's own (txView).
+ * `sent` is true when a transaction reference exists. A failure is drawn at the step it happened in: in a block, at
+ * the network after the approval, or in the wallet, where nothing was sent (#545).
+ */
+export function trackerSteps(state: { name: TxStateName; note?: string; blockHash?: string }, sent = false): [StepStatus, StepStatus, StepStatus, StepStatus] {
   switch (state.name) {
     case 'built':
     case 'signing': return ['active', 'todo', 'todo', 'todo'];
@@ -149,7 +153,8 @@ export function trackerSteps(state: { name: TxStateName; note?: string }): [Step
     case 'broadcast': return ['done', 'active', 'todo', 'todo'];
     case 'invalid':
     case 'dropped': return ['done', 'error', 'todo', 'todo'];
-    case 'failed': return ['done', 'done', 'error', 'todo'];
+    case 'failed': return state.blockHash !== undefined ? ['done', 'done', 'error', 'todo']
+      : sent ? ['done', 'error', 'todo', 'todo'] : ['error', 'todo', 'todo', 'todo'];
     case 'unconfirmed':
       // Included but nothing read says it went through: the "included" step is still open.
       return state.note === undefined ? ['done', 'done', 'done', 'active'] : ['done', 'done', 'active', 'todo'];

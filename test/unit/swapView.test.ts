@@ -156,7 +156,6 @@ describe('trackerSteps', () => {
     ['broadcast', undefined, 'done active todo todo'],
     ['invalid', undefined, 'done error todo todo'],
     ['dropped', undefined, 'done error todo todo'],
-    ['failed', undefined, 'done done error todo'],
     ['inBlock', undefined, 'done done done active'],
     ['unconfirmed', undefined, 'done done done active'],
     ['unconfirmed', 'outcomeUnknown', 'done done active todo'],
@@ -165,6 +164,14 @@ describe('trackerSteps', () => {
   ];
   test.each(cases)('%s (%s): %s', (name, note, want) => {
     expect(trackerSteps({ name, ...(note ? { note } : {}) }).join(' ')).toBe(want);
+  });
+  // Only a failure read from a block reached the third step. A wallet that did not answer sent nothing (#545).
+  test.each([
+    ['failed in a block', { blockHash: '0xb' }, true, 'done done error todo'],
+    ['refused by the network after the approval', {}, true, 'done error todo todo'],
+    ['the wallet did not answer', {}, false, 'error todo todo todo'],
+  ] as const)('failed, %s', (_name, state, sent, want) => {
+    expect(trackerSteps({ name: 'failed', ...state }, sent).join(' ')).toBe(want);
   });
   test('an included swap whose outcome was not read is never drawn as included', () => {
     expect(trackerSteps({ name: 'unconfirmed', note: 'outcomeUnknown' })[2]).not.toBe('done');

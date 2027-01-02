@@ -44,6 +44,8 @@ export function TxProgress(p: {
   /** Overrides for the lifecycle's own copy keys (a pool change is not "this swap"). */
   keyOverrides?: Readonly<Record<string, CopyKey>>;
   result: ReactNode;
+  /** The account that made it, short, when another one (or none) is in use now (#547). */
+  otherAccount?: string | null;
   againLabel: string;
   onAgain: () => void;
 }) {
@@ -57,7 +59,7 @@ export function TxProgress(p: {
   const key = (k: string): string => p.keyOverrides?.[k] ?? k;
   // Only a final block is named: one that is not final can still be replaced.
   const explorer = polkadexTxUrl(p.net, p.txHash, isFinal(p.state.name) ? p.blockNumber : undefined);
-  const steps = trackerSteps(p.state);
+  const steps = trackerSteps(p.state, p.txHash !== null);
   const vars = { ...limitVars(p.net), ...p.vars };
   const secondKey = line.secondKey === 'err.overflow.second' && (!p.vars.limit?.trim() || p.vars.limit === t('value.unknown'))
     ? 'err.arith.second' : line.secondKey;
@@ -77,6 +79,7 @@ export function TxProgress(p: {
           </li>
         ))}
       </ol>
+      {p.otherAccount && <p className="note">{t('tx.otherAccount', { address: p.otherAccount })}</p>}
       <div id={statusId} role="status" aria-live="polite" className="tracker-status">
         <p className="tracker-main">{wholeTokens(tKey(key(line.copyKey), vars))}</p>
         {p.state.name === 'signing' && !p.txHash && <p>{t('tx.cancelInWallet')}</p>}

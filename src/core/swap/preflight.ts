@@ -46,7 +46,7 @@ export type PreflightCode =
   | 'empty' | 'grammar' | 'tooManyDecimals' | 'zero' | 'overflow' | 'amountOutTooHigh'
   | 'connect' | 'badRecipient' | 'quoting' | 'noQuote' | 'updating' | 'balances'
   | 'feeEstimating' | 'feeFailed' | 'frozen' | 'keepMin' | 'notEnough' | 'feeShort'
-  | 'belowMinimum' | 'belowAssetMinimum' | 'mismatch' | 'deviationRefuse' | 'referenceStale' | 'singleSourceCap'
+  | 'tooSmall' | 'belowMinimum' | 'belowAssetMinimum' | 'mismatch' | 'deviationRefuse' | 'referenceStale' | 'singleSourceCap'
   | 'trialWallet' | 'trialCap';
 
 export interface PreflightIssue {
@@ -225,6 +225,12 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   // An exact-in output past the pool's own minimum fails on chain (token.NotExpendable, DECISIONS 256).
   if (c.kind === 'exactIn' && c.quote.amountOut > poolOut) {
     return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'swap.maxAtOnce', { asset: { text: c.to }, limit: amt(largestInputForOut(poolOut, c.reserves.in, c.reserves.out), c.from, 'down') }));
+  }
+  // Too little goes in for the smallest unit to come out: the chain refuses it and keeps the fee (#546).
+  if (c.kind === 'exactIn' && c.quote.amountOut <= 0n) {
+    const least = inputForMinimum(1n, c.protection.bps, c.reserves, poolOut);
+    if (least === null) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: c.to }, max: amt(poolOut, c.to, 'down') }));
+    return result(block('tooSmall', 'swap.tooSmall', null, { amount: amt(least, c.from, 'up') }));
   }
   const spend = maxBig(spendOf(c.kind, c.quote, c.protection.bps), c.signed?.spend ?? 0n);
   // The limited test's limit, before the balances: "use at most 15" must not lead to an amount the limit refuses.

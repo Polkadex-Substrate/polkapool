@@ -26,6 +26,7 @@ import { runRescue } from '../../ui/focusFallback.ts';
 import { useRescueFocus } from '../../ui/focusHooks.ts';
 import { filterLocalActivity, filterMoves, type ActivityFilter, type ActivityStatusFilter, type ActivityOrder } from './filter.ts';
 import { noSub } from '../../ui/noSub.ts';
+import { dateTimeText } from '../../ui/dateTime.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
 } from '../../core/storage/unreadable.ts';
@@ -481,7 +482,7 @@ const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }:
         <span className={`badge-tone tone-${r.unverified ? 'progress' : line.tone}`}>{quote ? t('activity.feeQuote', { token, fee: quote }) : tKey(lineKey, { ...limitVars(net), fee, amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
       </div>
       <p className="activity-amounts">{summary}</p>
-      <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
+      <p className="muted small">{t('activity.when', { time: dateTimeText(r.createdMs) })} {t('activity.supportCode', { code: r.supportCode })}</p>
       {confirming
         ? <div role="group" aria-labelledby={confirmId} className="row" onKeyDown={(e) => { if (!e.nativeEvent.isComposing && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); keepRecord(); } }}>
           <p id={confirmId} className="small">{t('activity.dismissConfirm')}</p>

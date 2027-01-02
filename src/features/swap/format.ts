@@ -26,6 +26,12 @@ export function amountText(net: Readonly<PolkadexNetworkConfig>, v: bigint, a: S
   return withSymbol ? `${n}\u00a0${symbolOf(net, a)}` : n;
 }
 
+/** An amount the person fixed, with every digit: rounding it up could show more than the wallet holds (#546). */
+export function exactText(net: Readonly<PolkadexNetworkConfig>, v: bigint, a: SwapAsset): string {
+  const decimals = decimalsOfAsset(net, a);
+  return `${formatAmount(v, decimals, { maxFrac: decimals, round: 'down' })}\u00a0${symbolOf(net, a)}`;
+}
+
 /** Limits named in copy, read from config: the wallet minimum, the protection maximum and the pool fee. */
 export function limitVars(net: Readonly<PolkadexNetworkConfig>): { walletMin: string; protectionMax: string; poolFee: string } {
   return {

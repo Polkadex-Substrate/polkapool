@@ -5,7 +5,7 @@ import { smallestAdd } from '../../core/pool/plan.ts';
 import { NowInWallet } from '../../ui/WalletBalances.tsx';
 import { TxProgress } from '../../ui/TxProgress.tsx';
 import { wholeTokens } from '../../ui/wholeTokens.tsx';
-import { amountText, percentText } from '../swap/format.ts';
+import { amountText, percentText, shortAddress } from '../swap/format.ts';
 import type { PoolSnapshot } from './controller.ts';
 import { sharesOf } from './view.ts';
 
@@ -63,7 +63,7 @@ export function PoolTxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; s
       net={net} title={t(add ? 'pool.tx.titleAdd' : 'pool.tx.titleRemove')} state={tx.state} retracted={tx.retracted}
       supportCode={tx.record.supportCode} txHash={tx.record.legs[0].txHash ?? null} blockNumber={tx.record.legs[0].blockNumber} vars={vars}
       keyOverrides={{ 'tx.checkWallet': 'pool.tx.checkWallet', 'err.overflow.main': 'pool.tooLarge' }}
-      result={result} againLabel={t('pool.again')} onAgain={onAgain}
+      result={result} againLabel={t('pool.again')} otherAccount={snap.account === tx.record.account ? null : shortAddress(tx.record.account)} onAgain={onAgain}
     />
   );
 }

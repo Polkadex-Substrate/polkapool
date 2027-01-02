@@ -350,3 +350,6 @@ The decisions in force, in short form. Numbers never change. The full text with 
 320. **Status answers first, in one line (#522).** It says all is open only when every part was read and is open, and it asks the same checks as the Swap and Pool pages. Swaps and pool deposits have separate rows, because each has its own switch.
 321. **On Other Networks an arrow between the two panels switches the direction (#540).** It replaces the "Networks to use" list, which testers did not find. Each connect button sits beside its own network and each token names the network of its own side (#539). A closed way still cannot be chosen, and a switch still clears the amount.
 322. **One test network sign at a time (#541).** While the notice at the top is open, the label next to Connect wallet is left out. Closing the notice brings the label back. The connection state always shows.
+323. **A failure is drawn at the step it happened in (#545).** A wallet that does not answer fails the first step. A tick means that the step took place.
+324. **A swap that would bring nothing is refused before the review (#546).** It names the least that works. The review shows an exact amount to pay with every digit.
+325. **Both tokens name their network in every token box (#551).** The second line "Tether USD" is gone: Swap and Pool describe a token the same way.

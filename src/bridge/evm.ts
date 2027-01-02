@@ -166,6 +166,9 @@ export class EvmBridge {
       token === route.contract ? Promise.resolve(`0x${word(total)}`) : this.read(token, call('allowance(address,address)', addressWord(sender), addressWord(route.contract))),
       this.rpc('eth_getBalance', [sender, 'latest']), this.rpc('eth_gasPrice', []),
     ]);
+    // A node refuses to estimate a send the wallet cannot make, with an error that names no reason. Say it here (#549).
+    if (BigInt(nativeBalance) === 0n) throw new Error('move.noFeeToken');
+    if (uint(balance) < total) throw new Error('move.balance');
     const approval = uint(allowance) < total
       ? { from: sender, to: token, data: call('approve(address,uint256)', addressWord(route.contract), word(uint(allowance) === 0n ? total : 0n)), value: '0x0' } : null;
     const send = { from: sender, to: route.contract, data: sendCall('send', params), value: `0x${value.toString(16)}` };

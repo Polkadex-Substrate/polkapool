@@ -154,6 +154,7 @@ test('a route that reopens cannot resurrect an expired quote during the next rea
 
 test.each([
   ['move.balance', 'You need more funds for this move.'],
+  ['move.noFeeToken', 'You need some ETH in your wallet to pay the network fee.'],
   ['move.capExceeded', 'This amount is over the limit.'],
   ['move.roundsToZero', 'Check the amount you want to send.'],
   ['move.precision', 'Check the amount you want to send.'],

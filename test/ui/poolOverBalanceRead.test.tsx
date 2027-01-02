@@ -13,7 +13,7 @@ import { flush, LP_SUPPLY, P, R_PDEX, R_USDT } from '../helpers/fakeSession.ts';
 afterEach(() => { cleanup(); m6Stops.splice(0).forEach(stop => stop()); vi.restoreAllMocks(); });
 
 const NOT_ENOUGH = 'Not enough PDEX for this deposit.';
-const FEE_SHORT = 'to pay the network fee';
+const FEE_SHORT = 'more for the network fee';
 const INSUFFICIENT = t('pool.cta.notEnough', { asset: 'PDEX' });
 const poor = { native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'Liquid' as const } };
 const rich = { native: { free: 5000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000_000n, status: 'Liquid' as const } };

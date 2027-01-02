@@ -74,10 +74,10 @@ test('the price protection link in quote details opens the settings controls', a
   await user.click(document.querySelector('.details-row summary')!); await user.click(screen.getByRole('button', { name: '0.5%' }));
   expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();
 });
-test('unknown USDT configuration renders pool figures without crashing; configured production tokens use the USDT name', async () => {
+test('unknown USDT configuration renders pool figures without crashing; both tokens name the network', async () => {
   const m = await setup({ ...TESTNET, isTestnet: false, assets: { ...TESTNET.assets, USDT: null } });
-  render(<MemoryRouter><PoolPage /></MemoryRouter>); expect(screen.getByText(t('swap.token.usdt'))).toBeTruthy();
-  cleanup(); render(<MemoryRouter><SwapPage /></MemoryRouter>); expect(screen.getByText(t('swap.token.usdt'))).toBeTruthy(); expect(m.f.sent).toHaveLength(0);
+  render(<MemoryRouter><PoolPage /></MemoryRouter>); expect(screen.getAllByText(TESTNET.label, { selector: '.token-name' })).toHaveLength(2);
+  cleanup(); render(<MemoryRouter><SwapPage /></MemoryRouter>); expect(screen.getAllByText(TESTNET.label, { selector: '.token-name' })).toHaveLength(2); expect(m.f.sent).toHaveLength(0);
 });
 test.each([false, true])('swap distinguishes a quote still unknown from an unavailable quote (%s)', async (quoteFailed) => {
   const m = await setup(), snapshot = m.swap.getSnapshot();
@@ -108,7 +108,7 @@ test('a missing local asset cannot offer a token choice or reverse into an uncon
   const m = await setup({ ...TESTNET, assets: { ...TESTNET.assets, USDT: null } });
   render(<MemoryRouter><SwapPage /></MemoryRouter>);
   expect(document.querySelector('.swap-form select')).toBeNull();
-  expect(screen.getByText(t('swap.token.testUsdt'))).toBeTruthy();
+  expect(screen.getAllByText(TESTNET.label, { selector: '.token-name' })).toHaveLength(2);
   expect(screen.getByRole('button', { name: t('swap.flip') }).getAttribute('aria-disabled')).toBe('true');
   act(() => m.swap.selectLocal('USDT'));
   expect(m.swap.getSnapshot().form.from).toBe('PDEX');
