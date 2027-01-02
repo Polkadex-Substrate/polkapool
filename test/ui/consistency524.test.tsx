@@ -24,10 +24,11 @@ test('Other Networks exposes one token picker control with the move context', as
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   const fields = document.querySelectorAll('.move-token-field');
   expect(fields).toHaveLength(2);
-  for (const field of fields) {
+  for (const [index, field] of Array.from(fields).entries()) {
     expect(field.querySelectorAll('button, select')).toHaveLength(1);
     expect(field.querySelector('select')?.getAttribute('aria-describedby')).toBeTruthy();
     expect(field.querySelector('.token-chip svg')).toBeTruthy();
-    expect(field.querySelector('.token-name')?.textContent).toBe('Polkadex testnet');
+    // The default direction is Sepolia to Polkadex testnet; the chip agrees with its own picker.
+    expect(field.querySelector('.token-name')?.textContent).toBe(['Sepolia', 'Polkadex testnet'][index]);
   }
 });
