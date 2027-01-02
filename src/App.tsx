@@ -69,6 +69,7 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
   useLayoutEffect(() => trackStickyTop(topbar.current!), []);
   const { pathname } = useLocation();
   const [testnetHidden, setTestnetHidden] = useState(false);
+  const showTestnetBanner = net.features.testnetBanner && !testnetHidden;
   const connection = svc.conn;
   // The provider renders again on every change of the status file.
   const stop = countryStop(svc.status!.getSnapshot());
@@ -79,7 +80,7 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
   return (
     <div className={quietFeedback ? 'app app-quiet-feedback' : 'app'}>
       <a className="skip-link" href="#main-content" onClick={(e) => { e.preventDefault(); skipToContent(); }}>{t('shell.skipToContent')}</a>
-      {net.features.testnetBanner && !testnetHidden && (
+      {showTestnetBanner && (
         <div className="strip strip-testnet" role="note">
           <span className="strip-text">{t('network.testnet.banner')}</span>
           <button type="button" className="strip-close" aria-label={t('shell.dismissNotice')} onClick={() => setTestnetHidden(true)}>
@@ -114,10 +115,12 @@ function Shell({ net, build, pathGateway, lookOnly }: Omit<AppProps, 'framed' | 
               aria-label={connectionName(net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge'), connectionLabel, net.label)}
               title={svc?.session?.endpoint() ?? net.rpc.endpoints[0]}
             >
-              <span className={net.isTestnet ? 'network-label network-label-testnet' : 'network-label'}>
-                {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
-              </span>
-              {' '}
+              {(!net.isTestnet || !showTestnetBanner) && <>
+                <span className={net.isTestnet ? 'network-label network-label-testnet' : 'network-label'}>
+                  {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
+                </span>
+                {' '}
+              </>}
               <span className="network-state" role="status" aria-live="polite" aria-atomic="true">
                 <span className="connection-dot" aria-hidden="true" />
                 {connectionLabel}
