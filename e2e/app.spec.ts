@@ -23,6 +23,23 @@ test.describe('start-up', () => {
     expect([...new Set(watch.sockets)]).toEqual([RPC_WS_URL]);
   });
 
+  for (const width of [320, 1280]) {
+    test(`test network notice and header do not duplicate the visible label at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, '/', COPY['nav.swap']);
+      const indicator = connection(page, COPY['network.connection.connected']);
+      const notice = page.getByText(COPY['network.testnet.banner'], { exact: true });
+      const badge = indicator.getByText(COPY['network.testnet.badge'], { exact: true });
+      await expect(notice).toBeVisible();
+      await expect(indicator.getByRole('status')).toHaveText(COPY['network.connection.connected']);
+      await expect(badge).toHaveCount(0);
+      await page.getByRole('button', { name: COPY['shell.dismissNotice'] }).press('Enter');
+      await expect(notice).toHaveCount(0);
+      await expect(badge).toBeVisible();
+      await expect(indicator.getByRole('status')).toHaveText(COPY['network.connection.connected']);
+    });
+  }
+
   test('every route renders its heading and the page stays free of CSP violations while moving between them', async ({ page, watch }) => {
     await open(page, '/', COPY['nav.swap']);
     const nav = page.getByRole('navigation', { name: COPY['nav.main'] });
