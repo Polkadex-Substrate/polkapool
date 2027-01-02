@@ -517,7 +517,7 @@ test('Refresh from an open Buy picker cannot request extension access after a pa
   const { m, user, pause } = await select('buy');
   const win = m.services().factories.win as { injectedWeb3: Record<string, { enable(): Promise<unknown> }> };
   const enable = vi.spyOn(win.injectedWeb3['polkadot-js']!, 'enable');
-  const trigger = button(t('wallet.connectWallet'));
+  const trigger = button(t('move.changeWallet'));
   await user.click(trigger);
   const refresh = button(t('wallet.refresh'));
   await pause('routeBuy');

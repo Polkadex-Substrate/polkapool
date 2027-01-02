@@ -219,6 +219,15 @@ describe('EVM transfer safety', () => {
     expect((await f.evm.quote(route, SENDER, TO, 100n)).approval).toBeNull();
     expect(f.rpc.mock.calls.filter(([m]) => m === 'eth_estimateGas')).toHaveLength(3);
   });
+  test.each([
+    ['no Ether', 'eth_getBalance', 'move.noFeeToken'], ['too few tokens', 'balance', 'move.balance'],
+  ] as const)('a wallet with %s is told so before any gas estimate (#549)', async (_name, kind, error) => {
+    const f = setup(), rpc = f.rpc.getMockImplementation()!;
+    if (kind === 'balance') f.values.set(call('balanceOf(address)', addressWord(SENDER)), W(101n)); // 100 and a fee of 2
+    else f.rpc.mockImplementation(async (method, params) => method === kind ? '0x0' : rpc(method, params));
+    await expect(f.evm.quote(route, SENDER, TO, 100n)).rejects.toThrow(error);
+    expect(f.rpc.mock.calls.some(([m]) => m === 'eth_estimateGas')).toBe(false);
+  });
   test('missing registration, wrong decimals and unreadable fee each refuse', async () => {
     const f = setup();
     f.values.set(call('decimals()'), W(12n));

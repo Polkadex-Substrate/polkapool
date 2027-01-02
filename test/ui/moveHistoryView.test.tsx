@@ -9,6 +9,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { ALICE, BOB, ETH, hash } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
+import { dateTimeText } from '../../src/ui/dateTime.ts';
 
 afterEach(cleanup);
 function show(records: MoveRecord[], bridge = TESTNET.bridge) {
@@ -27,7 +28,7 @@ test('an incoming receipt identifies the asset, both networks, exact reviewed un
   expect(screen.getByRole('heading', { level: 3, name: 'Move PDEX from Sepolia to Polkadex testnet' })).toBeTruthy();
   expect(screen.queryByText('Sending account on Polkadex')).toBeNull();
   expect(screen.getByText('Amount reviewed for this move: 1.000000000000000001 PDEX')).toBeTruthy();
-  expect(screen.getByText(t('activity.when', { time: new Date(record.created).toLocaleString() }))).toBeTruthy();
+  expect(screen.getByText(t('activity.when', { time: dateTimeText(record.created) }))).toBeTruthy();
   expect(screen.queryByText(t('move.progressTitle'))).toBeNull();
   expect(screen.getByText(t('move.state.source'))).toBeTruthy();
 });

@@ -5,7 +5,7 @@ import { NowInWallet } from '../../ui/WalletBalances.tsx';
 import { TxProgress } from '../../ui/TxProgress.tsx';
 import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { SwapSnapshot } from './controller.ts';
-import { amountText, symbolOf } from './format.ts';
+import { amountText, shortAddress, symbolOf } from './format.ts';
 
 /**
  * The swap's tracker (PRD J3 step 4): the shared TxProgress with the swap's
@@ -43,7 +43,8 @@ export function TxTracker({ svc, snap, onAgain, titleLevel }: { svc: AppServices
   return (
     <TxProgress
       net={net} title={t('tx.title')} {...(titleLevel ? { titleLevel } : {})} state={tx.state} retracted={tx.retracted} supportCode={tx.record.supportCode}
-      txHash={tx.record.legs[0].txHash ?? null} blockNumber={tx.record.legs[0].blockNumber} vars={vars} result={result} againLabel={t('swap.again')} onAgain={onAgain}
+      txHash={tx.record.legs[0].txHash ?? null} blockNumber={tx.record.legs[0].blockNumber} vars={vars} result={result} againLabel={t('swap.again')}
+      otherAccount={snap.account === tx.record.account ? null : shortAddress(tx.record.account)} onAgain={onAgain}
     />
   );
 }

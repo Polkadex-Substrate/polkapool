@@ -261,6 +261,19 @@ describe('the binding constraint is named (UX rule 5.11)', () => {
   });
 });
 
+describe('a swap that would bring nothing (#546)', () => {
+  const dust = (value: bigint, amountOut: bigint) => ctx({ amount: { ok: true, value }, quote: { amountIn: value, amountOut } });
+  test('it is refused before the review, naming the least that works', () => {
+    const issue = first(dust(1_000_000n, 0n))!;
+    expect(issue).toMatchObject({ code: 'tooSmall', severity: 'block', copyKey: 'swap.tooSmall', vars: { amount: { asset: 'PDEX', round: 'up' } } });
+    const least = (issue.vars.amount as { amount: bigint }).amount;
+    const out = (v: bigint) => (getAmountOut(v, R_PDEX, R_USDT) as { value: bigint }).value;
+    expect(out(least)).toBe(1n);
+    expect(out(least - 1n)).toBe(0n);
+    expect(first(dust(least, 1n))).toBeNull();
+  });
+});
+
 describe('the receiving wallet minimum (BelowMinimum before the wallet opens)', () => {
   const empty = { native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } };
   const feeIn = { allowed: true, usdtForFee: 5_000n };

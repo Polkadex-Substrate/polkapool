@@ -107,7 +107,7 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   expect(mm.request).not.toHaveBeenCalled();
   expect(screen.getByText(ETH2)).toBeTruthy();
   expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
-  const relink = moveCard().getByRole('button', { name: t('wallet.connectWallet') });
+  const relink = moveCard().getByRole('button', { name: t('move.changeWallet') });
   relink.focus();
   await user.keyboard('{Enter}');
   await screen.findByRole('listbox', { name: t('move.chooseEthereum') });
@@ -116,7 +116,7 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   expect(screen.getByText(ETH2)).toBeTruthy();
   expect(mm.request).not.toHaveBeenCalled();
   // The picker can also be closed without choosing.
-  await user.click(moveCard().getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.click(moveCard().getByRole('button', { name: t('move.changeWallet') }));
   await user.click(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('button', { name: t('wallet.close') }));
   expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
 });
@@ -136,7 +136,7 @@ test('a wallet on another network mid-flow: the switch button puts it back; Disc
   const m = mount({ announce: [{ uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }] });
   const user = userEvent.setup(); await openMove(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
-  expect(moveCard().getByRole('button', { name: t('wallet.connectWallet') })).toBeTruthy();
+  expect(moveCard().getByRole('button', { name: t('move.changeWallet') })).toBeTruthy();
   await act(async () => { mm.move('0x1'); await flush(); });
   expect(screen.getByText(t('move.wrongNetwork', { chain: 'Sepolia' }))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) })); await act(async () => { await flush(); });
@@ -336,7 +336,7 @@ test.each(['before', 'during'] as const)('a wrong sender chain %s wallet selecti
   const mm = evmProvider(ETH), m = mount({ ethereum: mm });
   const user = userEvent.setup(); await openMove(m, user);
   await user.click(await screen.findByRole('button', { name: t('move.connectEthereum') }));
-  await moveCard().findByRole('button', { name: t('wallet.connectWallet') });
+  await moveCard().findByRole('button', { name: t('move.changeWallet') });
   await user.type(screen.getByLabelText(/^Amount of/), '1');
   if (when === 'before') act(() => mm.move('0x1'));
   await user.click(screen.getByRole('button', { name: 'Connect Polkadex to receive' }));
@@ -388,7 +388,7 @@ test('a connected contract cannot be the outgoing destination when requesting a 
   const user = userEvent.setup(); await openMove(m, user);
   await pickDirection(user, 'out');
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
-  await moveCard().findByRole('button', { name: t('wallet.connectWallet') });
+  await moveCard().findByRole('button', { name: t('move.changeWallet') });
   await user.type(screen.getByLabelText(/^Amount of/), '1');
   await user.click(screen.getByRole('button', { name: 'Connect Polkadex to send' }));
   expect(await screen.findByText(t('move.evmRecipientContract'))).toBeTruthy();
@@ -410,7 +410,7 @@ test('a manual switch with no accounts removes the old address and offers to rec
   await user.click(screen.getByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) }));
   expect(await screen.findByText(t('move.evmDisconnected'))).toBeTruthy();
   expect(screen.queryByText(ETH)).toBeNull();
-  expect(moveCard().queryByRole('button', { name: t('wallet.connectWallet') })).toBeNull();
+  expect(moveCard().queryByRole('button', { name: t('move.changeWallet') })).toBeNull();
   expect(screen.queryByRole('button', { name: t('move.disconnectEthereum') })).toBeNull();
   provider.request.mockImplementation(request);
   await user.click(await connect());

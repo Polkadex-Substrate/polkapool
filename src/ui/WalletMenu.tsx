@@ -97,6 +97,18 @@ function otherNetworkNote(label: string, n: number, counts: HiddenNetworks): str
   return `${why} ${t(n === 1 ? 'wallet.otherNetworkFixOne' : 'wallet.otherNetworkFixMany', { name: label })}`;
 }
 
+const HELP_AFTER_MS = 8_000;
+
+/** A hidden or locked wallet never answers. Say what to do after a while (#548). */
+function WalletWait() {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), HELP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <><p className="muted">{t('wallet.connecting')}</p>{late && <p>{t('wallet.connectingHelp')}</p>}</>;
+}
+
 /**
  * The wallet picker (FR-W1, explorer wallet-picker.js): every extension in this
  * browser as a group, its accounts once it shares them, the connected account
@@ -214,7 +226,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone, primary = false
         );
       })}
       <div role="status" aria-live="polite" className="small">
-        {s.status === 'connecting' && <p className="muted">{t('wallet.connecting')}</p>}
+        {s.status === 'connecting' && <WalletWait key={s.pending} />}
         {s.error && !emptyGroupError && <p className="text-danger">{tKey(`wallet.error.${s.error}`, {}, 'wallet.error.other')}</p>}
       </div>
       {s.enabled.length > 0 && (

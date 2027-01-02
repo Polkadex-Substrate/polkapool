@@ -25,6 +25,7 @@ import { focusFirst } from '../../ui/focusFallback.ts';
 import { useRescueFocus } from '../../ui/focusHooks.ts';
 import { noSub } from '../../ui/noSub.ts';
 import { isTxReference } from '../../core/tx/reference.ts';
+import { dateTimeText } from '../../ui/dateTime.ts';
 
 const noSnapshot = (): null => null;
 
@@ -186,10 +187,10 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   return <div className="move-progress">
     <Heading ref={heading} tabIndex={-1}>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
     {inHistory && <>
-      <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
+      <p className="muted small">{t('activity.when', { time: dateTimeText(r.created) })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p className="move-state" data-state={state} role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{foreign && state === 'delivery'
+    <p className="move-state" data-state={state} role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: dateTimeText(r.created) })}</span>}{inHistory && ' '}{foreign && state === 'delivery'
       ? t('move.untrackedDelivery')
       : tKey(`move.state.${state}`, {}, 'move.state.noMessage')}</p>
     {live && !unchecked && r.state === 'unknown' && !r.hash && <p>{t('tx.cancelInWallet')}</p>}
