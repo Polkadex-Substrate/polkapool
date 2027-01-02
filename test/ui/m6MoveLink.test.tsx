@@ -17,7 +17,7 @@ import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { fakeSession, flush, manualTimers, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { loaders } from '../../src/features/bridge/loaders.ts';
-import { pickDirection } from '../helpers/direction.ts';
+import { directionButton, pickDirection } from '../helpers/direction.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT;
@@ -58,7 +58,7 @@ test('no link while moves are open; local swaps never show it', async () => {
 test('a direction the signed status or flags closed shows the Status link beside the message', async () => {
   const { m, user } = await acrossScreen();
   vi.spyOn(m.services().move!, 'allows').mockReturnValue(false);
-  await pickDirection(user, 'out');
+  await user.click(directionButton());
   expect(link()!.getAttribute('href')).toBe('/status');
 });
 test('on the plain Move tab a paused route alone does not claim the move is closed (M9 review M4)', async () => {
@@ -77,12 +77,12 @@ test('on a route, a route paused after it was opened shows the Status link even 
 test('the Ethereum contract being paused (move.paused from the route check) also links to Status', async () => {
   const { m, user } = await acrossScreen(); const move = m.services().move!;
   vi.spyOn(move, 'getSnapshot').mockReturnValue({ ...move.getSnapshot(), error: 'move.paused' });
-  await pickDirection(user, 'out');
+  await user.click(directionButton());
   expect(link()!.getAttribute('href')).toBe('/status');
 });
 test('another error does not add the link', async () => {
   const { m, user } = await acrossScreen(); const move = m.services().move!;
   vi.spyOn(move, 'getSnapshot').mockReturnValue({ ...move.getSnapshot(), error: 'move.unavailable' });
-  await pickDirection(user, 'out'); expect(link()).toBeNull();
+  await user.click(directionButton()); expect(link()).toBeNull();
 });
 void TX_HASH;

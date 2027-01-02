@@ -81,7 +81,7 @@ test('an unavailable reverse direction is explained and cannot replace the selec
   await user.type(screen.getByLabelText('Amount of PDEX'), '45');
   const original = move.getSnapshot().form;
   block('moveOut');
-  await pickDirection(user, 'out');
+  await user.click(directionButton());
   expect(move.getSnapshot().form).toBe(original);
   expect(move.getSnapshot().error).toBeNull();
   expect(closed()).toBe(true);
@@ -196,7 +196,7 @@ test('late signing unavailability blocks the outgoing choice but leaves incoming
   await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   const session = m.services().session!, caps = session.capabilities();
   vi.spyOn(session, 'capabilities').mockReturnValue({ ...caps, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } });
-  await pickDirection(user, 'out');
+  await user.click(directionButton());
   expect(move.getSnapshot().form.direction).toBe('in');
   expect(closed()).toBe(true);
   expect(primary().disabled).toBe(false);
@@ -224,7 +224,7 @@ test('the arrow names the configured networks and cannot lead to a closed way', 
   expect(leads()).toBe('Send the other way: Peer to Home');
   await refresh('moveIn');
   expect(closed()).toBe(true);
-  await pickDirection(user, 'in');
+  await user.click(directionButton());
   expect(leads()).toBe('Send the other way: Peer to Home');
   expect(currentDirection()).toBe('out');
 });

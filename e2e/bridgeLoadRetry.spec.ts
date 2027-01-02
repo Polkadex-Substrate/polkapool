@@ -22,7 +22,7 @@ for (const width of [320, 1280]) for (const scale of [1, 2]) {
     await page.goto('/');
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-    const heading = page.getByRole('heading', { name: COPY['move.across'], exact: true });
+    const heading = page.getByRole('heading', { name: COPY['move.title'], exact: true });
     const capture = async (state: 'loading' | 'error') => {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await info.attach(`networks-${state}-${width}-${scale}x.png`, {

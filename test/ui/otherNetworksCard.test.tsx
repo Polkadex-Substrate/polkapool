@@ -136,6 +136,14 @@ test('a closed way cannot be picked and the page says why; an open way out stays
   expect(described(button)).toContain('Both ways are closed.');
 });
 
+test('pressing the arrow toward a closed way leaves an error on the page alone', async () => {
+  const { user, move, pause } = await openCard();
+  await pause('moveOut');
+  act(() => move.setError('move.noEvmWallet'));
+  await user.click(directionButton());
+  expect(move.getSnapshot().error).toBe('move.noEvmWallet');
+});
+
 test('nothing in the pair can change while the app is busy', async () => {
   const { user, move } = await openCard();
   await user.type(screen.getByLabelText('Amount of PDEX'), '3');

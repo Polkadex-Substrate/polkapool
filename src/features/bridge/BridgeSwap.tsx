@@ -246,11 +246,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const pending = c.pending();
   const locked = pending || s.busy || checking;
   // The arrow between the panels is the one way to switch direction (#540). What it changed is said until the next edit.
-  const flipTo = incoming ? 'out' : 'in';
+  const flipTo = incoming ? 'out' : 'in', flipOpen = canTransfer(flipTo);
   const directionName = (way: typeof direction) => t(way === 'in' ? 'move.in' : 'move.out', names);
   const [switched, setSwitched] = useState<{ form: typeof s.form; text: string } | null>(null);
   const flip = () => {
-    if (locked) return;
+    if (locked || !flipOpen) return;
     choose(flipTo, asset, false);
     const { form } = c.getSnapshot();
     if (form.direction !== flipTo) return;
@@ -525,7 +525,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             </div>
             <div className="flip-wrap">
               <button type="button" className="flip" aria-label={t('move.switch', { direction: directionName(flipTo) })}
-                aria-disabled={locked || !canTransfer(flipTo) || undefined}
+                aria-disabled={locked || !flipOpen || undefined}
                 aria-describedby={[inOpen && outOpen ? linkedId : closedId, locked && busyId].filter(Boolean).join(' ')} onClick={flip}>
                 <FlipIcon />
               </button>

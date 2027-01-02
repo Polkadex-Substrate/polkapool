@@ -519,7 +519,7 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
   .swap-workspace .token-chip { align-self: flex-start; }
   .swap-workspace .flip-wrap { height: auto; align-items: center; }
   .swap-workspace .flip { position: static; flex: none; transform: rotate(-90deg); }
-  .swap-workspace .flip:hover { transform: rotate(90deg); }
+  .swap-workspace .flip:not([aria-disabled="true"]):hover { transform: rotate(90deg); }
   .swap-workspace .cta-bar { max-width: 420px; margin: 20px auto 0; }
   .swap-loading-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px; }
   .swap-workspace .skeleton-panel { height: 220px; }
@@ -598,7 +598,7 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
   background: var(--panel-2); color: var(--text);
   transition: color 0.2s ease, transform 0.25s ease;
 }
-.flip:hover { color: var(--text); transform: rotate(180deg); }
+.flip:not([aria-disabled="true"]):hover { color: var(--text); transform: rotate(180deg); }
 
 .details-row {
   margin-top: 12px; border: 1px solid var(--border); border-radius: 14px; padding: 0 14px;
@@ -968,10 +968,10 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .flip:hover { transform: none; }
+  .flip:not([aria-disabled="true"]):hover { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) and (min-width: 700px) {
-  .swap-workspace .flip:hover { transform: rotate(-90deg); }
+  .swap-workspace .flip:not([aria-disabled="true"]):hover { transform: rotate(-90deg); }
 }
 
 .status-error { margin: 0; }

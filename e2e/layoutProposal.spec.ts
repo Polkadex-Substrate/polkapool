@@ -36,6 +36,7 @@ for (const width of [320, 390, 1280]) for (const state of ['incoming', 'outgoing
         || box.x + box.width <= flip.x || flip.x + flip.width <= box.x, `${name} is clear of the arrow`).toBe(true);
     }
     expect((await arrow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await arrow.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await expectUncovered(arrow);
     const eta = page.locator('.move-card .quote-summary > .small');
     await expect(eta).toHaveText(state === 'incoming' ? 'Most moves take about 20 minutes' : 'Funds can arrive in about 5 minutes');
