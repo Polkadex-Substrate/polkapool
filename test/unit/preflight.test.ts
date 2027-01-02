@@ -272,6 +272,10 @@ describe('a swap that would bring nothing (#546)', () => {
     expect(out(least - 1n)).toBe(0n);
     expect(first(dust(least, 1n))).toBeNull();
   });
+  test('a pool that cannot pay out even the smallest unit says so instead', () => {
+    const c = { ...dust(1_000_000n, 0n), reserves: { in: R_PDEX, out: 1n } };
+    expect(first(c)).toMatchObject({ code: 'amountOutTooHigh', severity: 'block', vars: { max: { amount: 0n, asset: 'USDT' } } });
+  });
 });
 
 describe('the receiving wallet minimum (BelowMinimum before the wallet opens)', () => {

@@ -906,7 +906,7 @@ test('the fee shortfall reads at grade five with the full gap, fee and wallet mi
 
 test('the fee shortfall distinguishes the amount to add from the buffered allowance and balance to keep', () => {
   expect(t('preflight.feeShort', { need: '0.51848 PDEX', fee: '0.01848 PDEX', walletMin: '1 PDEX' })).toBe(
-    'Your wallet needs 0.51848 PDEX more to pay the network fee. We allow 0.01848 PDEX in case the fee goes up. 1 PDEX must stay in your wallet.',
+    'You need 0.51848 PDEX more for the network fee. We allow 0.01848 PDEX in case it goes up. 1 PDEX must stay in your wallet.',
   );
 });
 
