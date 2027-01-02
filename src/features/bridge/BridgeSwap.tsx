@@ -223,6 +223,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const other = opposite(s.form.asset);
   const { direction, asset } = s.form;
   const incoming = direction === 'in', mixed = !incoming && swapFirst;
+  const fromNetwork = incoming ? chain : names.network, toNetwork = incoming ? names.network : chain;
   const spend = mixed ? other : asset;
   // Only outgoing transfers need the local signer. Recheck on activation as well as render.
   const canTransfer = (next: typeof direction) => c.allows(next) && (next === 'in' || svc.session!.capabilities().signing.ok);
@@ -518,12 +519,12 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {incoming ? polkadexWallet : ethereumWallet}
             </div>}
             <div className="token-panel">
-              <MoveTokenPicker asset={spend} net={svc.net} label={t('move.from', { network: incoming ? chain : names.network })} describedBy={tokenHint} disabled={blocked}
+              <MoveTokenPicker asset={spend} net={svc.net} label={t('move.from', { network: fromNetwork })} networkLabel={fromNetwork} describedBy={tokenHint} disabled={blocked}
                   onChange={(from) => choose(direction, mixed ? opposite(from) : from, mixed)} />
               {amount}
             </div>
             <div className="token-panel">
-              <MoveTokenPicker asset={asset} net={svc.net} label={t('move.to', { network: incoming ? names.network : chain })} describedBy={tokenHint} disabled={blocked}
+              <MoveTokenPicker asset={asset} net={svc.net} label={t('move.to', { network: toNetwork })} networkLabel={toNetwork} describedBy={tokenHint} disabled={blocked}
                   onChange={(next) => choose(direction, next, mixed)} />
               <label>{t(estimate ? 'move.estimateMinimum' : 'move.receiveAmount')}<output className="muted">{estimate?.minimum ?? t('value.unknown')}</output></label>
             </div>
