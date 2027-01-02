@@ -12,6 +12,7 @@ import { percentText } from '../../src/features/swap/format.ts';
 import { COMMITMENT } from '../helpers/moveSetup.ts';
 import { P, R_PDEX, R_USDT, TX_HASH, flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+import { pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const sellNet = { ...TESTNET, features: { ...TESTNET.features, sellAsOneApproval: true } };
@@ -26,7 +27,7 @@ function sellChain() {
 }
 async function openSell(user: ReturnType<typeof userEvent.setup>, amount = '10') {
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), amount);

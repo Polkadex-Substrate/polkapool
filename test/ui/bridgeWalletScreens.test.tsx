@@ -19,6 +19,7 @@ import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { ANNOUNCE } from '../../src/wallets/eip6963.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+import { pickDirection } from '../helpers/direction.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, ETH2 = `0x${'12'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT;
@@ -173,7 +174,7 @@ test('an unnamed legacy wallet is shown as a browser wallet; a declined switch n
 test.each(['in', 'out'])('on a phone without an Ethereum wallet, explain where to connect for a move %s', async direction => {
   const m = mount({ ua: IPHONE });
   const user = userEvent.setup(); await openMove(m, user);
-  await user.selectOptions(await screen.findByLabelText(t('move.direction')), direction);
+  await pickDirection(user, direction);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
   expect(screen.getByText('This browser has no Ethereum wallet. Open this page in the browser inside your Ethereum wallet app. Or use a computer.')).toBeTruthy();
@@ -385,7 +386,7 @@ test('runtime change during discovery cannot open stale Ethereum options', async
 test('a connected contract cannot be the outgoing destination when requesting a sender', async () => {
   const m = mount({ ethereum: evmProvider(CONTRACT) });
   const user = userEvent.setup(); await openMove(m, user);
-  await user.selectOptions(await screen.findByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   await moveCard().findByRole('button', { name: t('wallet.connectWallet') });
   await user.type(screen.getByLabelText(/^Amount of/), '1');
@@ -483,7 +484,7 @@ test('Move token picker maps a swap-first source selection to the opposite asset
   const m = mount();
   const user = userEvent.setup();
   await openMove(m, user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   const swapFirst = (asset: string) => t('move.swapFirst', { asset });
   await user.click(screen.getByRole('checkbox', { name: swapFirst('tUSDT') }));
   const from = screen.getByRole('combobox', { name: 'From Polkadex testnet' }) as HTMLSelectElement;

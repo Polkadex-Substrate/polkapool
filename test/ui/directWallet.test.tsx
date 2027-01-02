@@ -6,6 +6,7 @@ import { EvmBridge } from '../../src/bridge/evm.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 import { mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
 import { ALICE, CONTRACT, ETH } from '../helpers/moveSetup.ts';
+import { pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -13,7 +14,7 @@ async function open(direction: 'in' | 'out', value = '12.50') {
   const m = mountApp(), user = userEvent.setup();
   await settle(m);
   await user.click(screen.getByRole('button', { name: COPY['move.across'] }));
-  await user.selectOptions(await screen.findByLabelText(COPY['move.direction']), direction);
+  await pickDirection(user, direction);
   await user.selectOptions(screen.getByLabelText(/^From (Sepolia|Polkadex testnet)$/), 'USDT');
   const amount = screen.getByLabelText<HTMLInputElement>('Amount of tUSDT');
   await user.type(amount, value);

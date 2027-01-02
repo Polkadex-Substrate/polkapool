@@ -411,8 +411,18 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .move-card .btn-cta { margin: 16px 0; width: 100%; }
 .move-card > form > button[type="submit"] { white-space: normal; overflow-wrap: anywhere; }
 .move-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border: 0; padding: 0; margin: 20px 0; min-width: 0; }
-.move-fields .token-panel { display: grid; align-content: start; gap: 16px; min-width: 0; }
-.move-fields > .move-wallets .btn { flex: 1 1 12rem; min-width: 0; }
+.move-panels { margin-top: 20px; }
+.move-panels .token-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.move-entry { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.move-panels label { display: grid; gap: 8px; min-width: 0; }
+.move-panels .input { width: 100%; min-width: 0; }
+/* Each wallet stays at the foot of its own network's panel, level with the other one. */
+.move-panels .move-wallets { margin: auto 0 0; }
+.move-panels .move-wallet-choice { display: flex; flex: 1 1 100%; min-width: 0; }
+.move-panels .move-wallet-state { flex-basis: 100%; }
+.move-panels .move-wallets .btn { flex: 1 1 auto; min-width: 0; min-height: 44px; overflow-wrap: anywhere; }
+.move-switched { margin: 0; }
+.move-switched:not(:empty) { margin-top: 12px; }
 .move-fields .recipient-choice .btn { min-height: 44px; white-space: normal; }
 .recipient-choice [aria-expanded="true"] .chev { transform: rotate(180deg); }
 .move-fields .move-details > summary { min-height: 44px; }
@@ -428,16 +438,6 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .move-token-picker select:focus-visible + .token-chip { outline: 2px solid var(--focus); outline-offset: 2px; }
 .move-token-picker select:disabled + .token-chip { color: var(--text-2); border-color: var(--disabled); }
 .move-token-picker select:disabled + .token-chip .chev { display: none; }
-/* Native menus handle selection. The visible value can wrap when text is enlarged. */
-.move-direction > div { position: relative; margin-top: 8px; }
-.move-direction select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-.move-direction .move-direction-value {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding-block: 6px; overflow-wrap: anywhere;
-}
-.move-direction select:focus-visible + .move-direction-value { outline: 2px solid var(--focus); outline-offset: 1px; }
-.move-direction select:disabled + .move-direction-value { color: var(--text-2); border-color: var(--disabled); }
-.move-direction select:disabled + .move-direction-value .chev { display: none; }
 .move-fields label.check { display: flex; grid-column: 1 / -1; }
 .move-fields .move-wide { grid-column: 1 / -1; margin: 0; }
 .move-fields .input { width: 100%; min-width: 0; }
@@ -467,6 +467,11 @@ body:has(.wallet-panel .wallet-refresh) main :is(.btn-cta:enabled:not(.btn-dange
 .move-progress :is(.move-window, .move-position) dd { margin-inline-start: auto; max-width: 100%; }
 .move-progress .btn { margin: 12px 8px 0 0; }
 @media (max-width: 520px) { .move-fields { grid-template-columns: 1fr; } }
+@media (max-width: 699px) {
+  /* Room for the arrow on the seam, clear of the wallet button above and the label below. */
+  .move-panels > .token-panel:first-child { padding-bottom: 28px; }
+  .move-panels > .token-panel:last-child { padding-top: 28px; }
+}
 .swap-workspace { max-width: 760px; }
 .pool-workspace { max-width: 600px; }
 .trade-workspace > .swap-card { max-width: none; padding: 24px; }

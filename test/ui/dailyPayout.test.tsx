@@ -10,6 +10,7 @@ import { t } from '../../src/copy/en.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { BOB, ETH, moveSetup } from '../helpers/moveSetup.ts';
+import { pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const bridge = { hasDailyPayoutCap: true };
@@ -119,7 +120,7 @@ test.each(['review', 'exceeded', 'exhausted', 'unavailable'] as const)('visible 
   if (state === 'unavailable') read.mockRejectedValue(new Error('offline'));
   else read.mockResolvedValue(state === 'review' ? 1_200_000n : state === 'exhausted' ? 0n : 500_000n);
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.click(screen.getByRole('button', { name: 'Send to another address' }));
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
@@ -154,8 +155,8 @@ test.each(['review', 'exceeded', 'exhausted', 'unavailable'] as const)('visible 
   expect(preview.querySelector('.trade-workspace.swap-workspace')).toBeTruthy();
   if (state !== 'review') {
     const fields = preview.querySelectorAll('select');
-    expect(fields[0]!.value).toBe('out');
-    expect(fields[1]!.value).toBe('USDT');
+    expect(preview.querySelector('.move-panels')!.getAttribute('data-direction')).toBe('out');
+    expect(fields[0]!.value).toBe('USDT');
     expect(preview.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!.value).toBe('1');
     expect(preview.querySelector<HTMLInputElement>('input[spellcheck="false"]')!.value).toBe(ETH);
   }

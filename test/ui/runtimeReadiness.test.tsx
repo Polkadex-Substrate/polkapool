@@ -16,7 +16,7 @@ test('unsupported approvals are explained before connecting a wallet, with reloa
   const m = mountApp({ capabilities: caps }); await settle(m);
   const reload = vi.spyOn(pageReload, 'run').mockImplementation(() => {});
   expect(screen.getByRole('alert', { name: 'Polkadex approvals' }).textContent).toContain(notice);
-  expect(screen.getByRole('link', { name: /Test network.*Connected/ })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /^Connected\. Polkadex testnet\./ })).toBeTruthy();
   expect(m.services().wallet?.getSnapshot().selected).toBeNull();
   expect(m.services().swap!.getSnapshot().preflight.issues[0]?.copyKey).toBe('runtime.approvalsUnavailable');
   fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));

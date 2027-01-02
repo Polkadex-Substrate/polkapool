@@ -8,6 +8,7 @@ import { COPY, t } from '../src/copy/en.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+import { pickDirection } from './support/direction.ts';
 
 const HASH = `0x${'ab'.repeat(32)}`;
 async function seed(page: Page, account: string, missing = false, sent = { callHex: '0x4800', block: 0 }) {
@@ -173,7 +174,7 @@ for (const flow of ['route', 'saved', 'reference', 'busy'] as const) {
       const reference = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
       if (flow === 'route') {
         await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-        await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+        await pickDirection(page, 'out');
         await page.locator('.move-details > summary').click();
         await page.getByRole('checkbox', { name: /First swap/ }).check();
         await page.getByLabel('Amount of tUSDT').fill('10');

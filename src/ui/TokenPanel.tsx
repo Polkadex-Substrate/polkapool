@@ -11,9 +11,11 @@ type Picker = { side: 'from' | 'to'; disabled: boolean; describedBy: string; cho
 
 // The native menu owns focus, pointer input and keyboard selection. The
 // corresponding chip mirrors its value and wraps at enlarged text sizes.
-export function MoveTokenPicker({ asset, net, label, describedBy, disabled, onChange }: {
-  asset: Asset; net: Readonly<PolkadexNetworkConfig>; label: string; describedBy: string; disabled: boolean; onChange: (asset: Asset) => void;
+export function MoveTokenPicker({ asset, net, network, side, describedBy, disabled, onChange }: {
+  asset: Asset; net: Readonly<PolkadexNetworkConfig>; network: string; side: 'from' | 'to'; describedBy: string; disabled: boolean; onChange: (asset: Asset) => void;
 }) {
+  // One of the two sides is not a Polkadex network, so the name comes from the card (#539).
+  const label = t(side === 'from' ? 'move.from' : 'move.to', { network });
   return <div className="move-token-field">
     <span>{label}</span>
     <div className="move-token-picker">
@@ -24,7 +26,7 @@ export function MoveTokenPicker({ asset, net, label, describedBy, disabled, onCh
       </select>
       <span className="token-chip" aria-hidden="true">
         <TokenIcon asset={asset} size={32} />
-        <span className="token-identity"><span>{symbolOf(net, asset)}</span><span className="token-name">{net.label}</span></span>
+        <span className="token-identity"><span>{symbolOf(net, asset)}</span><span className="token-name">{network}</span></span>
         <ChevronIcon className="chev" />
       </span>
     </div>

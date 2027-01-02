@@ -12,7 +12,7 @@ describe('mode names (#225)', () => {
   test('the switch, help, active route and Activity agree', () => {
     expect(COPY['move.local']).toBe('On Polkadex');
     expect(COPY['move.across']).toBe('Other Networks');
-    expect(COPY['move.title']).toBe('Other Networks');
+    expect(COPY['move.title']).toBe('Move tokens between networks'); // the card says what it does (#540)
     expect(COPY['move.historyTitle']).toBe('Moves to and from other networks');
     expect(COPY['route.current']).toContain(COPY['move.across']);
     expect(COPY['route.current']).toContain('Check your current swap or transfer');

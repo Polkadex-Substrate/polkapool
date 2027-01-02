@@ -3,7 +3,7 @@
 // so test/unit can prove it.
 import { connectionName } from '../../src/ui/connectionName.ts';
 
-export function connectionPattern(badge: string, status: string, network: string): RegExp {
+export function connectionPattern(badge: string | null, status: string, network: string): RegExp {
   const escaped = connectionName(badge, status, network).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^${escaped}$`);
 }

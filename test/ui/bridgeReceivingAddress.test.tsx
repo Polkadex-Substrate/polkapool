@@ -5,6 +5,7 @@ import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush } from '../helpers/fakeSession.ts';
 import { ALICE, BOB } from '../helpers/moveSetup.ts';
 import { t } from '../../src/copy/en.ts';
+import { directionButton } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 test('incoming moves can copy the connected Polkadex destination without requesting a transfer', async () => {
@@ -18,9 +19,9 @@ test('incoming moves can copy the connected Polkadex destination without request
   await act(async () => { fireEvent.click(copy); });
   expect(write).toHaveBeenCalledExactlyOnceWith(ALICE);
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText(t('move.direction')), { target: { value: 'out' } });
+  fireEvent.click(directionButton());
   expect(screen.queryByRole('button', { name: 'Copy Polkadex address' })).toBeNull();
-  fireEvent.change(screen.getByLabelText(t('move.direction')), { target: { value: 'in' } });
+  fireEvent.click(directionButton());
   await act(async () => { m.services().wallet!.disconnect(); await flush(); });
   expect(screen.queryByRole('button', { name: 'Copy Polkadex address' })).toBeNull();
   expect(screen.getByLabelText(t('move.pasteRecipient'))).toBeTruthy();

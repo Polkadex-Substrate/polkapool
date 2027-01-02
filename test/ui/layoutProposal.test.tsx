@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { COPY } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
+import { currentDirection, pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -11,8 +12,7 @@ for (const state of ['incoming', 'outgoing'] as const) {
   test(`live ${state} card explains its empty action and keeps protections visible`, async () => {
     const m = mountApp({ path: '/', polkadexWallet: false }), user = userEvent.setup(); await settle(m);
     await user.click(screen.getByRole('button', { name: COPY['move.across'] }));
-    const direction = await screen.findByLabelText(COPY['move.direction']);
-    await user.selectOptions(direction, state === 'incoming' ? 'in' : 'out');
+    await pickDirection(user, state === 'incoming' ? 'in' : 'out');
     const card = document.body;
     const button = card.querySelector<HTMLButtonElement>('form .btn-cta')!;
     expect(button.disabled).toBe(true); fireEvent.submit(button.form!);
@@ -46,14 +46,12 @@ for (const state of ['incoming', 'outgoing'] as const) {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(card.querySelectorAll('.move-wallets button')).toHaveLength(2);
     expect(card.querySelector('.move-fields input[autocomplete="off"][spellcheck="false"]')).toBeTruthy();
-    expect(card.querySelector('select')!.value).toBe(state === 'incoming' ? 'in' : 'out');
-    const panels = card.querySelectorAll('.move-fields .token-panel');
+    expect(currentDirection()).toBe(state === 'incoming' ? 'in' : 'out');
+    const panels = card.querySelectorAll('.move-panels > .token-panel');
     expect(panels).toHaveLength(2);
     const wallets = [COPY['move.connectEthereum'], COPY['move.connectPolkadex']];
-    const row = card.querySelector('.move-fields > .move-wallets')!;
-    expect(row.nextElementSibling).toBe(panels[0]);
-    expect(Array.from(row.querySelectorAll('button'), b => b.textContent)).toEqual(state === 'incoming' ? wallets : wallets.reverse());
-    expect(card.querySelector('.token-panel .move-wallets')).toBeNull();
+    // Each button sits in the panel of its own network (#540).
+    expect(Array.from(panels, p => p.querySelector('.move-wallets')!.textContent)).toEqual(state === 'incoming' ? wallets : wallets.reverse());
     expect(panels[0]!.querySelector('input')).toBe(screen.getByLabelText(/^Amount of/));
     expect(panels[1]!.querySelector('output')!.textContent).toBe(COPY['value.unknown']);
     expect(card.querySelectorAll('.move-steps li')).toHaveLength(2);
@@ -78,7 +76,7 @@ for (const state of ['incoming', 'outgoing'] as const) {
 test('a staged transfer keeps the swap and move costs separate until each review', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: COPY['move.across'] }));
-  await user.selectOptions(await screen.findByLabelText(COPY['move.direction']), 'out');
+  await pickDirection(user, 'out');
   await user.selectOptions(screen.getByLabelText(/^To Sepolia/), 'PDEX');
   const details = document.querySelector<HTMLDetailsElement>('.move-details')!;
   expect(details.querySelector('input[type=checkbox]')).toBeTruthy();

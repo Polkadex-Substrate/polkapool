@@ -12,6 +12,7 @@ import { flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
+import { findDirection } from '../helpers/direction.ts';
 
 beforeEach(() => { vi.spyOn(EvmBridge.prototype, 'nonce').mockResolvedValue(null); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -45,7 +46,7 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   expect(screen.getByText('Move tUSDT from Sepolia to Polkadex testnet. Then swap it for PDEX. You approve each step on its own. You get a quote when you review the swap. The price can still change.')).toBeTruthy();
   expect(screen.queryByText(t('move.separate'))).toBeNull();
   expect(screen.getByText('If the swap cannot start, your tokens stay in your wallet on Polkadex.')).toBeTruthy();
-  expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(/^To (Sepolia|Polkadex testnet)$/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Send the other way/ })).toBeNull(); expect(screen.queryByLabelText(/^To (Sepolia|Polkadex testnet)$/)).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   await connectPolkadex(user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
@@ -266,7 +267,7 @@ test('a held choice shows the shared message once, in place of the hint, and no 
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== 'routeBuy');
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  await screen.findByLabelText(t('move.direction'));
+  await findDirection();
   vi.spyOn(m.services().move!, 'canChooseRoute').mockReturnValue(false);
   await user.click(screen.getByRole('button', { name: t('move.local') }));
   const choices = screen.getByRole('group', { name: 'What do you want to do?' });
@@ -295,7 +296,7 @@ test('a pause after render prevents starting a stale route by keyboard', async (
 test('a journey held after render keeps the current local form on activation', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  await screen.findByLabelText(t('move.direction'));
+  await findDirection();
   const local = screen.getByRole('button', { name: t('move.local') });
   await user.click(local);
   const buy = guided('buy');

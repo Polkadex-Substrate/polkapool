@@ -6,6 +6,7 @@ import { EvmBridge } from '../../src/bridge/evm.ts';
 import { t } from '../../src/copy/en.ts';
 import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
 import { ETH } from '../helpers/moveSetup.ts';
+import { pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -16,7 +17,7 @@ async function setup(direction: 'in' | 'out') {
   await connectPolkadex(user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   await screen.findByText(t('move.ethereumLinked'));
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), direction);
+  await pickDirection(user, direction);
   await user.selectOptions(screen.getByLabelText(/^From (Sepolia|Polkadex testnet)$/), 'USDT');
   const input = screen.getByLabelText('Amount of tUSDT');
   const enter = (value: string) => fireEvent.change(input, { target: { value } });

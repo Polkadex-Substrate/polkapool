@@ -11,6 +11,7 @@ import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 import { CONTRACT, ETH } from '../helpers/moveSetup.ts';
 import { payoutPreview } from '../helpers/payoutPreview.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
+import { pickDirection } from '../helpers/direction.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -38,7 +39,7 @@ test.each([
   await connectPolkadex(user);
   const incoming = key === 'move.senderListed';
   if (incoming) await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
-  else await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  else await pickDirection(user, 'out');
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   if (!incoming) await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   const amount = screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement;

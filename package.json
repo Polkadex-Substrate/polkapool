@@ -1,6 +1,6 @@
 {
   "name": "polkapool",
-  "version": "0.25.1",
+  "version": "0.26.0",
   "private": true,
   "description": "Static web app to swap PDEX and USDT on the Polkadex chain pool. Testnet only for now.",
   "license": "Apache-2.0",

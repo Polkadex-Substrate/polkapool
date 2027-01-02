@@ -19,6 +19,7 @@ import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { ALICE, ETH, hash } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
+import { pickDirection } from '../helpers/direction.ts';
 
 beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -251,7 +252,7 @@ test('5c: Confirm in the Move review puts focus on the Latest move heading', asy
   await user.click(await screen.findByRole('button', { name: t('move.across') }));
   await user.click(await screen.findByRole('button', { name: t('move.connectPolkadex') }));
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
-  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await pickDirection(user, 'out');
   await user.type(screen.getByLabelText(/^Amount/), '1'); await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = await screen.findByRole('dialog');
